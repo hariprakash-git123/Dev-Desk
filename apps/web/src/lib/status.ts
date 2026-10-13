@@ -128,3 +128,28 @@ export function buildAttentionList(input: AttentionInput, now: Date = new Date()
 
   return items;
 }
+
+/**
+ * The tasks that need doing soon, most urgent first: overdue tasks (longest
+ * overdue at the top), then tasks due today, then tasks due in the next seven
+ * days. Completed tasks, tasks with no due date and tasks due later are left out.
+ *
+ * Due dates are calendar dates ("2026-03-10") with no time or timezone. They
+ * are compared with today's date in the viewer's own timezone and are never
+ * converted through UTC, so a date cannot slip to the day before or after.
+ */
+export function outstandingTasks(tasks: Task[], now: Date = new Date()): Task[] {
+  return (
+    tasks
+      .filter((task) => task.status !== 'done')
+      .filter((task) => {
+        const tone = describeDue(task.dueAt, now)?.tone;
+        return tone === 'overdue' || tone === 'today' || tone === 'soon';
+      })
+      // YYYY-MM-DD strings sort in date order, so the earliest date comes first.
+      .sort(
+        (a, b) =>
+          (a.dueAt ?? '').localeCompare(b.dueAt ?? '') || a.createdAt.localeCompare(b.createdAt),
+      )
+  );
+}

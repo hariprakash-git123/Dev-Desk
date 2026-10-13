@@ -5,23 +5,24 @@ checks in one dashboard, with an optional AI briefing.
 
 ## Status
 
-**Phases 1 to 3 of 7 are built.**
+**Phases 1 to 4 of 7 are built.**
 
-| Works now                                                       | Not built yet                                 |
-| --------------------------------------------------------------- | --------------------------------------------- |
-| Sign-in with GitHub, sessions, sign-out, account deletion       | Pages reading projects and tasks from the API |
-| Choosing repositories; live issues, pull requests and activity  | Real health checks (Phase 5)                  |
-| Disconnecting GitHub, which revokes access and deletes the data | AI briefings (Phase 6)                        |
-| API for projects and tasks, private to each user                | Deployment (Phase 7)                          |
-| Tests proving two users cannot reach each other's data          | Review and check status on pull requests      |
+| Works now                                                       | Not built yet                            |
+| --------------------------------------------------------------- | ---------------------------------------- |
+| Sign-in with GitHub, sessions, sign-out, account deletion       | Real health checks (Phase 5)             |
+| Choosing repositories; live issues and pull requests            | AI briefings (Phase 6)                   |
+| Projects and tasks, saved to the database, with linked repos    | Deployment (Phase 7)                     |
+| Activity feed: GitHub events plus projects and tasks you create | Review and check status on pull requests |
+| Today page built from your real tasks and pull requests         | End-to-end browser tests (Phase 7)       |
+| Tests proving two users cannot reach each other's data          |                                          |
 
 Three things to know:
 
-- **Repositories and Issues and pull requests show your real GitHub data.** Today, Projects, Tasks,
-  Monitoring, Briefing and Activity still show sample data, and say so in a banner.
+- **Monitoring and Briefing still show sample data**, and say so in a banner. Every other page
+  shows your own data and asks you to sign in first.
 - **Sign-in needs a GitHub App that you create.** Follow
   [docs/github-app-setup.md](docs/github-app-setup.md). Until then the sign-in button is switched
-  off and everything else still runs.
+  off.
 - **DevDesk only reads from GitHub.** It asks for read-only access to metadata, contents, issues
   and pull requests, on the repositories you pick.
 
@@ -99,7 +100,14 @@ docs/                Architecture plan and GitHub App setup
 - Requests that change data must come from the DevDesk page itself (origin check plus a custom
   header), which blocks cross-site request forgery.
 
-## Where the sample data lives
+## Where data comes from
 
-`apps/web/src/lib/mock-data.ts` holds all of it, and `apps/web/src/lib/api.ts` is the only module
-that reads it. Later phases replace those function bodies with requests to the real API.
+| Module in `apps/web/src/lib` | Used by                                | Source                        |
+| ---------------------------- | -------------------------------------- | ----------------------------- |
+| `workspace-api.ts`           | Today, Projects, Tasks, Activity       | DevDesk API and database      |
+| `github-api.ts`              | Repositories, Issues and pull requests | DevDesk API, read from GitHub |
+| `api.ts` and `mock-data.ts`  | Monitoring, Briefing                   | Invented sample records       |
+
+The activity feed records three things you do in DevDesk: creating a project, creating a task and
+completing a task. Other edits are not recorded. GitHub events arrive when a repository is read,
+which happens when you open it or choose **Refresh from GitHub**.

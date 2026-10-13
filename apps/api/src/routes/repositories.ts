@@ -1,5 +1,6 @@
 import type { Prisma } from '@devdesk/database';
 import {
+  activityKinds,
   MAX_TRACKED_REPOSITORIES,
   trackRepositorySchema,
   type ActivityEvent,
@@ -10,6 +11,7 @@ import {
 } from '@devdesk/shared';
 import { Router } from 'express';
 import { z } from 'zod';
+import { eventKind, eventTypesFor, type StoredEvent } from '../activity';
 import { recordAudit } from '../audit';
 import type { GithubRepo } from '../github';
 import {
@@ -65,19 +67,13 @@ const metadataFrom = (repo: GithubRepo) => ({
 const activityQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   repositoryId: z.uuid().optional(),
+  kind: z.enum(activityKinds).optional(),
+  /** Cursor for the next page: the time and id of the last event already shown. */
+  before: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z_[0-9a-f-]{36}$/, 'That is not a valid cursor.')
+    .optional(),
 });
-
-interface StoredEvent {
-  title: string;
-  detail: string;
-  url: string;
-}
-
-const eventKind: Record<string, ActivityEvent['kind']> = {
-  commit: 'commit',
-  issue_opened: 'issue',
-  pull_request_opened: 'pull_request',
-};
 
 /** Every query here filters on the session's userId. Never trust an id alone. */
 export function repositoryRoutes(deps: Deps): Router {
@@ -393,13 +389,28 @@ export function repositoryRoutes(deps: Deps): Router {
     res.json(pulls);
   });
 
-  /** Stored GitHub events, newest first, for one repository or all of them. */
+  /**
+   * The activity feed: GitHub events and the user's own task and project
+   * events, newest first. Pass the last event as `before` to load older ones.
+   */
   router.get('/activity', async (req, res) => {
     const { userId } = currentUser(res);
     const query = parse(activityQuery, req.query);
+    let older: Prisma.ActivityEventWhereInput = {};
+    if (query.before) {
+      const [time = '', id = ''] = query.before.split('_');
+      const at = new Date(time);
+      // Events can share a timestamp, so the id breaks ties and none is skipped or repeated.
+      older = { OR: [{ occurredAt: { lt: at } }, { occurredAt: at, id: { lt: id } }] };
+    }
     const rows = await prisma.activityEvent.findMany({
-      where: { userId, repositoryId: query.repositoryId },
-      orderBy: { occurredAt: 'desc' },
+      where: {
+        userId,
+        repositoryId: query.repositoryId,
+        eventType: query.kind ? { in: eventTypesFor(query.kind) } : undefined,
+        ...older,
+      },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
       take: query.limit,
     });
     res.json(

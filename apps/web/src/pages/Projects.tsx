@@ -1,34 +1,72 @@
 import type { ProjectStatus } from '@devdesk/shared';
-import { Link, useParams } from 'react-router-dom';
-import { TaskRow } from '../components/rows';
-import { AsyncView, Badge, EmptyState, PageHeader, Panel, type Tone } from '../components/ui';
-import * as api from '../lib/api';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ProjectForm, projectStatusLabel } from '../components/ProjectForm';
+import { SignInGate } from '../components/SignInGate';
+import { TaskForm } from '../components/TaskForm';
+import { TaskList } from '../components/TaskList';
+import {
+  AsyncView,
+  Badge,
+  Button,
+  EmptyState,
+  PageHeader,
+  Panel,
+  type Tone,
+} from '../components/ui';
+import * as github from '../lib/github-api';
+import { errorMessage } from '../lib/session';
 import { useAsync } from '../lib/useAsync';
+import * as workspace from '../lib/workspace-api';
 
-const projectStatus: Record<ProjectStatus, { label: string; tone: Tone }> = {
-  active: { label: 'Active', tone: 'up' },
-  paused: { label: 'Paused', tone: 'neutral' },
-  done: { label: 'Done', tone: 'accent' },
-};
+const statusTone: Record<ProjectStatus, Tone> = { active: 'up', paused: 'neutral', done: 'accent' };
 
-export function Projects() {
+function ProjectList() {
+  const navigate = useNavigate();
   const result = useAsync(async () => {
-    const [projects, tasks] = await Promise.all([api.listProjects(), api.listTasks()]);
-    return { projects, tasks };
+    const [projects, tasks, repositories] = await Promise.all([
+      workspace.listProjects(),
+      workspace.listTasks(),
+      github.listTrackedRepositories(),
+    ]);
+    return { projects, tasks, repositories };
   }, []);
+  const [creating, setCreating] = useState(false);
 
   return (
-    <>
-      <PageHeader
-        title="Projects"
-        description="A project groups the repositories, tasks and sites that belong to one piece of work."
-      />
-      <AsyncView result={result}>
-        {({ projects, tasks }) =>
-          projects.length === 0 ? (
+    <AsyncView result={result}>
+      {({ projects, tasks, repositories }) => (
+        <div className="space-y-6">
+          {creating ? (
+            <Panel title="New project">
+              <ProjectForm
+                repositories={repositories}
+                onCancel={() => setCreating(false)}
+                onSaved={(project) => navigate(`/projects/${project.id}`)}
+              />
+            </Panel>
+          ) : (
+            projects.length > 0 && (
+              <Button variant="primary" onClick={() => setCreating(true)}>
+                <Plus size={16} aria-hidden="true" />
+                New project
+              </Button>
+            )
+          )}
+
+          {projects.length === 0 && !creating ? (
             <Panel>
-              <EmptyState title="No projects yet">
-                Creating projects arrives with the backend in a later phase.
+              <EmptyState
+                title="No projects yet"
+                action={
+                  <Button variant="primary" onClick={() => setCreating(true)}>
+                    <Plus size={16} aria-hidden="true" />
+                    Create your first project
+                  </Button>
+                }
+              >
+                A project groups the repositories and tasks that belong to one piece of work.
               </EmptyState>
             </Panel>
           ) : (
@@ -36,7 +74,6 @@ export function Projects() {
               {projects.map((project) => {
                 const own = tasks.filter((task) => task.projectId === project.id);
                 const done = own.filter((task) => task.status === 'done').length;
-                const status = projectStatus[project.status];
                 return (
                   <li key={project.id}>
                     <Link
@@ -45,15 +82,22 @@ export function Projects() {
                     >
                       <div className="flex items-start justify-between gap-3">
                         <h2 className="font-display text-lg font-semibold">{project.name}</h2>
-                        <Badge tone={status.tone}>{status.label}</Badge>
+                        <Badge tone={statusTone[project.status]}>
+                          {projectStatusLabel[project.status]}
+                        </Badge>
                       </div>
-                      <p className="mt-1 text-sm text-muted">{project.description}</p>
+                      <p className="mt-1 text-sm text-muted">
+                        {project.description || 'No description.'}
+                      </p>
                       <div className="mt-4">
                         <div className="mb-1 flex justify-between font-mono text-xs text-muted">
                           <span>
                             {done} of {own.length} tasks done
                           </span>
-                          <span>{project.repositoryIds.length} repositories</span>
+                          <span>
+                            {project.repositoryIds.length}{' '}
+                            {project.repositoryIds.length === 1 ? 'repository' : 'repositories'}
+                          </span>
                         </div>
                         <progress
                           value={done}
@@ -67,25 +111,178 @@ export function Projects() {
                 );
               })}
             </ul>
-          )
-        }
-      </AsyncView>
+          )}
+        </div>
+      )}
+    </AsyncView>
+  );
+}
+
+export function Projects() {
+  return (
+    <>
+      <PageHeader
+        title="Projects"
+        description="A project groups the repositories and tasks that belong to one piece of work."
+      />
+      <SignInGate what="your projects">
+        <ProjectList />
+      </SignInGate>
     </>
+  );
+}
+
+function ProjectView({ id }: { id: string }) {
+  const navigate = useNavigate();
+  const result = useAsync(async () => {
+    const [project, tasks, projects, repositories] = await Promise.all([
+      workspace.getProject(id),
+      workspace.listTasks(id),
+      workspace.listProjects(),
+      github.listTrackedRepositories(),
+    ]);
+    return { project, tasks, projects, repositories };
+  }, [id]);
+  const [mode, setMode] = useState<'view' | 'edit' | 'delete'>('view');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function handleDelete() {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await workspace.deleteProject(id);
+      navigate('/projects');
+    } catch (error) {
+      setDeleteError(errorMessage(error, 'The project could not be deleted.'));
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <AsyncView result={result} rows={4}>
+      {({ project, tasks, projects, repositories }) => {
+        const linked = repositories.filter((repo) => project.repositoryIds.includes(repo.id));
+        return (
+          <>
+            <PageHeader
+              title={project.name}
+              description={project.description || 'No description.'}
+              actions={
+                mode === 'delete' ? (
+                  <>
+                    <Button variant="danger" disabled={deleting} onClick={handleDelete}>
+                      <Trash2 size={16} aria-hidden="true" />
+                      {deleting
+                        ? 'Deleting…'
+                        : `Delete project and its ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`}
+                    </Button>
+                    <Button disabled={deleting} onClick={() => setMode('view')}>
+                      Keep project
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Badge tone={statusTone[project.status]}>
+                      {projectStatusLabel[project.status]}
+                    </Badge>
+                    <Button onClick={() => setMode(mode === 'edit' ? 'view' : 'edit')}>
+                      <Pencil size={16} aria-hidden="true" />
+                      Edit project
+                    </Button>
+                    <Button variant="danger" onClick={() => setMode('delete')}>
+                      <Trash2 size={16} aria-hidden="true" />
+                      Delete project
+                    </Button>
+                  </>
+                )
+              }
+            />
+            {deleteError && (
+              <p role="alert" className="mb-4 text-sm font-semibold text-down">
+                {deleteError}
+              </p>
+            )}
+
+            {mode === 'edit' && (
+              <Panel title="Edit project" className="mb-6">
+                <ProjectForm
+                  project={project}
+                  repositories={repositories}
+                  onCancel={() => setMode('view')}
+                  onSaved={() => {
+                    setMode('view');
+                    result.reload();
+                  }}
+                />
+              </Panel>
+            )}
+
+            <div className="grid gap-6 lg:grid-cols-3">
+              <div className="space-y-6 lg:col-span-2">
+                <Panel title={`Tasks (${tasks.length})`}>
+                  {tasks.length === 0 ? (
+                    <EmptyState title="No tasks in this project yet">
+                      Add the first one below.
+                    </EmptyState>
+                  ) : (
+                    <TaskList
+                      tasks={tasks}
+                      projects={projects}
+                      repositories={repositories}
+                      contextOf={(task) =>
+                        repositories.find((repo) => repo.id === task.repositoryId)?.name
+                      }
+                      onChanged={result.reload}
+                    />
+                  )}
+                </Panel>
+                <Panel title="Add a task">
+                  <TaskForm
+                    projects={projects}
+                    repositories={repositories}
+                    defaultProjectId={project.id}
+                    onSaved={result.reload}
+                  />
+                </Panel>
+              </div>
+              <div className="space-y-6">
+                <Panel title="Repositories">
+                  {linked.length === 0 ? (
+                    <EmptyState title="None linked">
+                      Choose Edit project to link the repositories this work touches.
+                    </EmptyState>
+                  ) : (
+                    <ul className="divide-y divide-line">
+                      {linked.map((repo) => (
+                        <li key={repo.id}>
+                          <Link
+                            to={`/repositories/${repo.id}`}
+                            className="block break-all px-4 py-3 font-mono text-sm hover:bg-sunken"
+                          >
+                            {repo.owner}/{repo.name}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Panel>
+                <Panel title="Sites">
+                  <EmptyState title="Monitoring arrives in Phase 5">
+                    Sites linked to this project will be listed here.
+                  </EmptyState>
+                </Panel>
+              </div>
+            </div>
+          </>
+        );
+      }}
+    </AsyncView>
   );
 }
 
 export function ProjectDetail() {
   const { id = '' } = useParams();
-  const result = useAsync(async () => {
-    const [project, tasks, repositories, monitors] = await Promise.all([
-      api.getProject(id),
-      api.listTasks(id),
-      api.listRepositories(),
-      api.listMonitors(),
-    ]);
-    return { project, tasks, repositories, monitors };
-  }, [id]);
-
   return (
     <>
       <p className="mb-2 text-sm">
@@ -93,81 +290,10 @@ export function ProjectDetail() {
           Projects
         </Link>
       </p>
-      <AsyncView result={result} rows={4}>
-        {({ project, tasks, repositories, monitors }) => {
-          const linkedRepos = repositories.filter((r) => project.repositoryIds.includes(r.id));
-          const linkedMonitors = monitors.filter((m) => m.projectId === project.id);
-          return (
-            <>
-              <PageHeader title={project.name} description={project.description} />
-              <div className="grid gap-6 lg:grid-cols-3">
-                <Panel title={`Tasks (${tasks.length})`} className="lg:col-span-2">
-                  {tasks.length === 0 ? (
-                    <EmptyState title="No tasks in this project">
-                      Add one from the Tasks page.
-                    </EmptyState>
-                  ) : (
-                    <ul className="divide-y divide-line">
-                      {tasks.map((task) => (
-                        <TaskRow
-                          key={task.id}
-                          task={task}
-                          context={repositories.find((r) => r.id === task.repositoryId)?.name}
-                          onStatusChange={async (status) => {
-                            await api.setTaskStatus(task.id, status);
-                            result.reload();
-                          }}
-                        />
-                      ))}
-                    </ul>
-                  )}
-                </Panel>
-                <div className="space-y-6">
-                  <Panel title="Repositories">
-                    {linkedRepos.length === 0 ? (
-                      <EmptyState title="None linked" />
-                    ) : (
-                      <ul className="divide-y divide-line">
-                        {linkedRepos.map((repo) => (
-                          <li key={repo.id}>
-                            <Link
-                              to={`/repositories/${repo.id}`}
-                              className="block px-4 py-3 font-mono text-sm hover:bg-sunken"
-                            >
-                              {repo.owner}/{repo.name}
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </Panel>
-                  <Panel title="Sites">
-                    {linkedMonitors.length === 0 ? (
-                      <EmptyState title="None linked" />
-                    ) : (
-                      <ul className="divide-y divide-line">
-                        {linkedMonitors.map((monitor) => (
-                          <li key={monitor.id}>
-                            <Link
-                              to={`/monitoring/${monitor.id}`}
-                              className="block px-4 py-3 hover:bg-sunken"
-                            >
-                              <span className="block font-semibold">{monitor.name}</span>
-                              <span className="block truncate font-mono text-xs text-muted">
-                                {monitor.url}
-                              </span>
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </Panel>
-                </div>
-              </div>
-            </>
-          );
-        }}
-      </AsyncView>
+      <SignInGate what="your projects">
+        {/* The key resets edit and delete state when moving between projects. */}
+        <ProjectView key={id} id={id} />
+      </SignInGate>
     </>
   );
 }

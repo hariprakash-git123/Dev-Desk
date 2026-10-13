@@ -169,3 +169,26 @@ Local development uses Docker Compose for PostgreSQL, with a separate database f
 - A user may track up to 20 repositories.
 - "Disconnect GitHub" keeps the account, projects and tasks, because GitHub is also the sign-in
   method: signing in again reconnects the same account.
+
+## 11. Changes made while building Phase 4
+
+- No migration and no new dependency were needed.
+- `POST` and `PATCH /api/projects` accept `repositoryIds`. On update the list replaces the
+  existing links; leaving it out keeps them. The project, its links, its feed entry and its audit
+  entry are saved in one transaction.
+- Creating a project, creating a task and completing a task each write an `activity_events` row in
+  the same transaction as the change. "Completed" is recorded only when the status actually moves
+  to done; the status check is part of the update statement, so repeated or simultaneous requests
+  produce one event. Reopening and completing again is a new event.
+- `GET /api/activity` gained `kind` and `before`. The cursor is the time and id of the last event
+  shown, so events sharing a timestamp are neither skipped nor repeated. Search runs in the browser
+  over the events already loaded.
+- Feed entries keep their title after the task or project is deleted, but their link then leads to
+  a "not found" page.
+- Task and project lists are not paginated. That is acceptable for one person's data and is on the
+  Phase 7 review list.
+- The Today page no longer shows sites. Pull requests cannot raise an alert there yet, because
+  review and check status are not read (see section 10).
+- The Today page's due panel lists overdue tasks first (longest overdue at the top), then tasks due
+  today, then the coming week. Due dates are calendar dates compared in the viewer's own timezone
+  and never converted through UTC.

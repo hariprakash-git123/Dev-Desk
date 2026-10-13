@@ -30,8 +30,7 @@ export function SignInGate({ what, children }: { what: string; children: ReactNo
             </Link>
           }
         >
-          {what.charAt(0).toUpperCase() + what.slice(1)} come from your GitHub account, so DevDesk
-          needs to know who you are.
+          DevDesk keeps each person’s data private, so it needs to know who you are first.
         </EmptyState>
       </Panel>
     );

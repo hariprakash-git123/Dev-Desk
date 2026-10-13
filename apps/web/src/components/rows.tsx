@@ -11,6 +11,7 @@ import type {
 } from '@devdesk/shared';
 import {
   CircleDot,
+  FolderKanban,
   GitCommitHorizontal,
   GitPullRequest,
   ListChecks,
@@ -133,7 +134,13 @@ export function TaskRow({
   task,
   context,
   onStatusChange,
+  actions,
+  error,
 }: {
+  /** Extra controls, such as edit and delete, shown after the status. */
+  actions?: ReactNode;
+  /** Why the last change to this task failed, if it did. */
+  error?: string;
   task: Task;
   /** Project or repository name shown under the title. */
   context?: string;
@@ -167,7 +174,13 @@ export function TaskRow({
         ) : (
           <Badge>{statusLabel[task.status]}</Badge>
         )}
+        {actions}
       </div>
+      {error && (
+        <p role="alert" className="basis-full text-sm font-semibold text-down">
+          {error}
+        </p>
+      )}
     </li>
   );
 }
@@ -178,6 +191,7 @@ export const activityMeta: Record<ActivityKind, { label: string; icon: LucideIco
   pull_request: { label: 'Pull requests', icon: GitPullRequest },
   incident: { label: 'Incidents', icon: Radio },
   task: { label: 'Tasks', icon: ListChecks },
+  project: { label: 'Projects', icon: FolderKanban },
   ai_report: { label: 'Briefings', icon: Sparkles },
 };
 

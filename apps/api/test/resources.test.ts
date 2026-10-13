@@ -158,6 +158,40 @@ describe('tasks', () => {
     expect(reread.body).toMatchObject({ status: 'done', dueAt: null, title: 'Write tests' });
   });
 
+  it('stores a due date as a calendar date and returns exactly the same date', async () => {
+    const projectId = await newProject();
+    // Month ends, a leap day and year boundaries are where an off-by-one would show.
+    for (const dueAt of ['2026-03-01', '2026-03-31', '2028-02-29', '2026-12-31', '2027-01-01']) {
+      const created = await as(ctx, user)
+        .post('/api/tasks')
+        .send({ title: dueAt, projectId, repositoryId: null, priority: 'low', dueAt });
+      expect(created.body.dueAt).toBe(dueAt);
+      const stored = await ctx.prisma.$queryRaw<Array<{ due: string }>>`
+        SELECT due_at::text AS due FROM tasks WHERE id = ${created.body.id}::uuid`;
+      expect(stored[0]?.due).toBe(dueAt);
+      expect((await as(ctx, user).get(`/api/tasks/${created.body.id}`)).body.dueAt).toBe(dueAt);
+    }
+  });
+
+  it('lists tasks by due date, earliest first, with undated tasks last', async () => {
+    const projectId = await newProject();
+    for (const [title, dueAt] of [
+      ['today', '2026-03-10'],
+      ['undated', null],
+      ['yesterday', '2026-03-09'],
+    ] as const) {
+      await as(ctx, user)
+        .post('/api/tasks')
+        .send({ title, projectId, repositoryId: null, priority: 'low', dueAt });
+    }
+    const listed = await as(ctx, user).get('/api/tasks');
+    expect(listed.body.map((t: { title: string }) => t.title)).toEqual([
+      'yesterday',
+      'today',
+      'undated',
+    ]);
+  });
+
   it('filters by status, priority, project and text', async () => {
     const projectA = await newProject('A');
     const projectB = await newProject('B');

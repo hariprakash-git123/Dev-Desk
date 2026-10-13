@@ -171,7 +171,7 @@ export function Monitoring() {
     const [monitors, checks, projects] = await Promise.all([
       api.listMonitors(),
       api.listHealthChecks(),
-      api.listProjects(),
+      api.listSampleProjects(),
     ]);
     return { monitors, checks, projects };
   }, []);

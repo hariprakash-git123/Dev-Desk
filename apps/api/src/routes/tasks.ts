@@ -8,6 +8,7 @@ import {
 } from '@devdesk/shared';
 import { Router } from 'express';
 import { z } from 'zod';
+import { recordActivity } from '../activity';
 import { currentUser, idParam, notFound, parse, type Deps } from '../http';
 
 // The shared schemas accept any non-empty id so the web form can use them.
@@ -91,9 +92,19 @@ export function taskRoutes(deps: Deps): Router {
     const input = parse(createBody, req.body);
     const row = await prisma.$transaction(async (tx) => {
       await assertOwnsReferences(tx, userId, input);
-      return tx.task.create({
+      const created = await tx.task.create({
         data: { ...input, userId, dueAt: input.dueAt ? toDate(input.dueAt) : null },
       });
+      await recordActivity(tx, {
+        userId,
+        type: 'task_created',
+        subjectId: created.id,
+        repositoryId: created.repositoryId,
+        title: 'Task created',
+        detail: created.title,
+        url: `/projects/${created.projectId}`,
+      });
+      return created;
     });
     res.status(201).json(toTask(row));
   });
@@ -108,15 +119,45 @@ export function taskRoutes(deps: Deps): Router {
   router.patch('/:id', async (req, res) => {
     const { userId } = currentUser(res);
     const id = idParam(req, 'That task');
-    const { dueAt, ...rest } = parse(updateBody, req.body);
+    const { dueAt, status, ...rest } = parse(updateBody, req.body);
     const row = await prisma.$transaction(async (tx) => {
       await assertOwnsReferences(tx, userId, rest);
+
+      // "Completed" is recorded only when the task actually moves to done. The
+      // status filter is part of the write, so marking a done task as done
+      // again, or two requests arriving at once, produces exactly one event.
+      let completedNow = false;
+      if (status === 'done') {
+        const moved = await tx.task.updateMany({
+          where: { id, userId, status: { not: 'done' } },
+          data: { status: 'done' },
+        });
+        completedNow = moved.count === 1;
+      }
+
       const { count } = await tx.task.updateMany({
         where: { id, userId },
-        data: { ...rest, ...(dueAt === undefined ? {} : { dueAt: dueAt ? toDate(dueAt) : null }) },
+        data: {
+          ...rest,
+          ...(status === undefined || status === 'done' ? {} : { status }),
+          ...(dueAt === undefined ? {} : { dueAt: dueAt ? toDate(dueAt) : null }),
+        },
       });
       if (count === 0) throw notFound('That task');
-      return tx.task.findFirstOrThrow({ where: { id, userId } });
+
+      const updated = await tx.task.findFirstOrThrow({ where: { id, userId } });
+      if (completedNow) {
+        await recordActivity(tx, {
+          userId,
+          type: 'task_completed',
+          subjectId: updated.id,
+          repositoryId: updated.repositoryId,
+          title: 'Task completed',
+          detail: updated.title,
+          url: `/projects/${updated.projectId}`,
+        });
+      }
+      return updated;
     });
     res.json(toTask(row));
   });

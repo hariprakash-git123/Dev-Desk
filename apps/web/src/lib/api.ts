@@ -1,28 +1,22 @@
 /**
- * The only module pages use to read or change data. Today every function is
- * backed by the in-memory sample data in mock-data.ts; later phases swap the
- * bodies for fetch() calls to the Express API without touching the pages.
+ * SAMPLE DATA ONLY. Monitoring and Briefing have no backend yet, so their
+ * pages read the invented records in mock-data.ts through this module. Pages
+ * that use it are listed in SAMPLE_PATHS (components/AppShell.tsx) and show a
+ * banner saying so.
+ *
+ * Real data lives elsewhere: lib/workspace-api.ts (projects, tasks, activity)
+ * and lib/github-api.ts (repositories, issues, pull requests).
  */
 import {
   MAX_MONITORS_PER_USER,
-  type ActivityEvent,
   type Briefing,
   type CreateMonitorInput,
-  type CreateTaskInput,
   type HealthCheck,
   type Incident,
-  type Issue,
   type Monitor,
   type Project,
-  type PullRequest,
-  type Repository,
-  type Task,
-  type TaskStatus,
 } from '@devdesk/shared';
 import * as db from './mock-data';
-
-/** True while the app runs on sample data. Drives the notice shown on every page. */
-export const USING_SAMPLE_DATA = true;
 
 export class NotFoundError extends Error {
   constructor(what: string) {
@@ -46,58 +40,8 @@ function required<T>(value: T | undefined, what: string): T {
 let nextId = 1000;
 const newId = (prefix: string) => `${prefix}-${nextId++}`;
 
-// ---- Repositories ----
-
-export const listRepositories = (): Promise<Repository[]> => respond(db.repositories);
-
-export const getRepository = async (id: string): Promise<Repository> =>
-  respond(
-    required(
-      db.repositories.find((repo) => repo.id === id),
-      'That repository',
-    ),
-  );
-
-export const listIssues = (repositoryId?: string): Promise<Issue[]> =>
-  respond(db.issues.filter((issue) => !repositoryId || issue.repositoryId === repositoryId));
-
-export const listPullRequests = (repositoryId?: string): Promise<PullRequest[]> =>
-  respond(db.pullRequests.filter((pull) => !repositoryId || pull.repositoryId === repositoryId));
-
-// ---- Projects and tasks ----
-
-export const listProjects = (): Promise<Project[]> => respond(db.projects);
-
-export const getProject = async (id: string): Promise<Project> =>
-  respond(
-    required(
-      db.projects.find((project) => project.id === id),
-      'That project',
-    ),
-  );
-
-export const listTasks = (projectId?: string): Promise<Task[]> =>
-  respond(db.tasks.filter((task) => !projectId || task.projectId === projectId));
-
-export async function createTask(input: CreateTaskInput): Promise<Task> {
-  const task: Task = {
-    id: newId('task'),
-    ...input,
-    status: 'todo',
-    createdAt: new Date().toISOString(),
-  };
-  db.tasks.unshift(task);
-  return respond(task);
-}
-
-export async function setTaskStatus(id: string, status: TaskStatus): Promise<Task> {
-  const task = required(
-    db.tasks.find((candidate) => candidate.id === id),
-    'That task',
-  );
-  task.status = status;
-  return respond(task);
-}
+/** Invented projects, used only to fill the sample Monitoring form. */
+export const listSampleProjects = (): Promise<Project[]> => respond(db.projects);
 
 // ---- Monitoring ----
 
@@ -137,8 +81,6 @@ export async function deleteMonitor(id: string): Promise<void> {
   return respond(undefined);
 }
 
-// ---- Feed and briefing ----
-
-export const listActivity = (): Promise<ActivityEvent[]> => respond(db.activity);
+// ---- Briefing ----
 
 export const getLatestBriefing = (): Promise<Briefing | null> => respond(db.briefing);

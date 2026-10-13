@@ -212,7 +212,16 @@ export function isObviouslyInternalHost(hostname: string): boolean {
 
 // ---- Activity feed ----
 
-export type ActivityKind = 'commit' | 'issue' | 'pull_request' | 'incident' | 'task' | 'ai_report';
+export const activityKinds = [
+  'commit',
+  'issue',
+  'pull_request',
+  'task',
+  'project',
+  'incident',
+  'ai_report',
+] as const;
+export type ActivityKind = (typeof activityKinds)[number];
 
 export interface ActivityEvent {
   id: string;
@@ -248,6 +257,12 @@ export interface Briefing {
 
 // ---- API contracts (request bodies the Express API accepts) ----
 
+export const MAX_TRACKED_REPOSITORIES = 20;
+
+const linkedRepositoryIds = z
+  .array(z.string().min(1))
+  .max(MAX_TRACKED_REPOSITORIES, `Link at most ${MAX_TRACKED_REPOSITORIES} repositories.`);
+
 export const createProjectSchema = z.object({
   name: z
     .string()
@@ -260,6 +275,8 @@ export const createProjectSchema = z.object({
     .max(2000, 'Keep the description under 2000 characters.')
     .default(''),
   status: z.enum(projectStatuses).default('active'),
+  /** Tracked repositories that belong to this project. */
+  repositoryIds: linkedRepositoryIds.default([]),
 });
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;
 
@@ -268,6 +285,8 @@ export const updateProjectSchema = z
     name: createProjectSchema.shape.name,
     description: z.string().trim().max(2000, 'Keep the description under 2000 characters.'),
     status: z.enum(projectStatuses),
+    /** When present, replaces the whole list of linked repositories. */
+    repositoryIds: linkedRepositoryIds,
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, 'Send at least one field to change.');
@@ -309,8 +328,6 @@ export interface ApiErrorBody {
 }
 
 // ---- GitHub connection ----
-
-export const MAX_TRACKED_REPOSITORIES = 20;
 
 /** A repository GitHub lets DevDesk read, whether or not the user tracks it yet. */
 export interface AvailableRepository {

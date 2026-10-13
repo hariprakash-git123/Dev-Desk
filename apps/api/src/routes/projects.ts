@@ -1,7 +1,21 @@
-import { createProjectSchema, updateProjectSchema, type Project } from '@devdesk/shared';
+import type { Prisma } from '@devdesk/database';
+import {
+  createProjectSchema,
+  MAX_TRACKED_REPOSITORIES,
+  updateProjectSchema,
+  type Project,
+} from '@devdesk/shared';
 import { Router } from 'express';
+import { z } from 'zod';
+import { recordActivity } from '../activity';
 import { recordAudit } from '../audit';
 import { currentUser, idParam, notFound, parse, type Deps } from '../http';
+
+// The shared schemas accept any non-empty id so the web form can use them.
+// The API additionally requires real UUIDs before anything reaches the database.
+const repositoryIds = z.array(z.uuid()).max(MAX_TRACKED_REPOSITORIES);
+const createBody = createProjectSchema.extend({ repositoryIds: repositoryIds.default([]) });
+const updateBody = updateProjectSchema.and(z.object({ repositoryIds: repositoryIds.optional() }));
 
 const withRepositories = { repositories: { select: { repositoryId: true } } } as const;
 
@@ -26,6 +40,28 @@ export function projectRoutes(deps: Deps): Router {
   const router = Router();
   const { prisma } = deps;
 
+  /**
+   * Replaces a project's repository links. Each repository must be one this
+   * user tracks. The database enforces the same rule: project_repositories
+   * references (repository_id, user_id) and (project_id, user_id) together.
+   */
+  async function setRepositories(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    projectId: string,
+    ids: string[],
+  ) {
+    const unique = [...new Set(ids)];
+    if (unique.length > 0) {
+      const owned = await tx.repository.count({ where: { userId, id: { in: unique } } });
+      if (owned !== unique.length) throw notFound('That repository');
+    }
+    await tx.projectRepository.deleteMany({ where: { projectId, userId } });
+    await tx.projectRepository.createMany({
+      data: unique.map((repositoryId) => ({ projectId, repositoryId, userId })),
+    });
+  }
+
   router.get('/', async (_req, res) => {
     const { userId } = currentUser(res);
     const rows = await prisma.project.findMany({
@@ -38,11 +74,19 @@ export function projectRoutes(deps: Deps): Router {
 
   router.post('/', async (req, res) => {
     const { userId } = currentUser(res);
-    const input = parse(createProjectSchema, req.body);
+    const { repositoryIds: linked, ...fields } = parse(createBody, req.body);
+    // One transaction: the project, its links, its feed entry and its audit
+    // entry are all saved, or none of them are.
     const row = await prisma.$transaction(async (tx) => {
-      const created = await tx.project.create({
-        data: { ...input, userId },
-        include: withRepositories,
+      const created = await tx.project.create({ data: { ...fields, userId } });
+      await setRepositories(tx, userId, created.id, linked);
+      await recordActivity(tx, {
+        userId,
+        type: 'project_created',
+        subjectId: created.id,
+        title: 'Project created',
+        detail: created.name,
+        url: `/projects/${created.id}`,
       });
       await recordAudit(tx, {
         userId,
@@ -50,7 +94,10 @@ export function projectRoutes(deps: Deps): Router {
         resourceType: 'project',
         resourceId: created.id,
       });
-      return created;
+      return tx.project.findFirstOrThrow({
+        where: { id: created.id, userId },
+        include: withRepositories,
+      });
     });
     res.status(201).json(toProject(row));
   });
@@ -68,13 +115,14 @@ export function projectRoutes(deps: Deps): Router {
   router.patch('/:id', async (req, res) => {
     const { userId } = currentUser(res);
     const id = idParam(req, 'That project');
-    const input = parse(updateProjectSchema, req.body);
-    // updateMany lets the ownership filter sit in the same statement as the write.
-    const { count } = await prisma.project.updateMany({ where: { id, userId }, data: input });
-    if (count === 0) throw notFound('That project');
-    const row = await prisma.project.findFirstOrThrow({
-      where: { id, userId },
-      include: withRepositories,
+    const { repositoryIds: linked, ...fields } = parse(updateBody, req.body);
+    const row = await prisma.$transaction(async (tx) => {
+      // updateMany lets the ownership filter sit in the same statement as the write.
+      // With no scalar fields it still confirms the project is the caller's.
+      const { count } = await tx.project.updateMany({ where: { id, userId }, data: fields });
+      if (count === 0) throw notFound('That project');
+      if (linked !== undefined) await setRepositories(tx, userId, id, linked);
+      return tx.project.findFirstOrThrow({ where: { id, userId }, include: withRepositories });
     });
     res.json(toProject(row));
   });

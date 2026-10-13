@@ -318,7 +318,10 @@ describe('disconnecting GitHub', () => {
     expect(connection.encryptedToken).toBe('');
     expect(connection.encryptedRefreshToken).toBeNull();
     expect(await ctx.prisma.repository.count({ where: { userId: alice.id } })).toBe(0);
-    expect(await ctx.prisma.activityEvent.count()).toBe(0);
+    // GitHub events go; the record of creating the kept project stays.
+    expect(await ctx.prisma.activityEvent.count({ where: { repositoryId: { not: null } } })).toBe(
+      0,
+    );
     expect(await ctx.prisma.project.count({ where: { userId: alice.id } })).toBe(1);
     expect((await as(ctx, alice).get('/api/me')).status).toBe(401);
     // Bob is unaffected.

@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { USING_SAMPLE_DATA } from '../lib/api';
 import { useSession } from '../lib/session';
 import { cx } from './ui';
 
@@ -30,10 +29,10 @@ const navigation: Array<{ to: string; label: string; icon: LucideIcon; end?: boo
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
-/** Pages that read from the real API. Every other page still shows sample data. */
-const LIVE_PATHS = ['/repositories', '/issues', '/settings'];
-const isLivePage = (pathname: string) =>
-  LIVE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+/** Pages with no backend yet. They show invented records and a banner saying so. */
+const SAMPLE_PATHS = ['/monitoring', '/briefing'];
+const isSamplePage = (pathname: string) =>
+  SAMPLE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
 function Brand() {
   return (
@@ -136,11 +135,11 @@ export function AppShell() {
       )}
 
       <div className="min-w-0">
-        {USING_SAMPLE_DATA && !isLivePage(location.pathname) && (
+        {isSamplePage(location.pathname) && (
           <p className="border-b border-line bg-warn-soft px-4 py-2 text-sm text-ink sm:px-8">
-            <strong className="font-semibold text-warn">Sample data.</strong> This page is not
-            connected to your account yet, and changes are lost when you reload. Repositories and
-            Issues and pull requests show your real GitHub data.
+            <strong className="font-semibold text-warn">Sample data.</strong> This page has no
+            backend yet, so it shows invented records and changes are lost when you reload. Every
+            other page shows your real data.
           </p>
         )}
         <main id="main" className="mx-auto max-w-6xl px-4 py-8 sm:px-8">
