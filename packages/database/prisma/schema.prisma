@@ -1,0 +1,235 @@
+// DevDesk database schema, Phases 2 and 3.
+// Monitoring, AI and notification tables are added with their own phases.
+//
+// Ownership rule: every table either has user_id or is reachable only through
+// a row that does. Deleting a user cascades to everything they own.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  // GitHub only shares an email when the user allows it, so it can be absent.
+  email     String?
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  sessions      Session[]
+  connection    GithubConnection?
+  installations GithubInstallation[]
+  repositories  Repository[]
+  activity      ActivityEvent[]
+  projects      Project[]
+  tasks         Task[]
+  auditLogs     AuditLog[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  // SHA-256 of the cookie value. The raw value is never stored, so a leaked
+  // database cannot be used to impersonate anyone.
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model GithubConnection {
+  id                    String    @id @default(uuid()) @db.Uuid
+  userId                String    @unique @map("user_id") @db.Uuid
+  // GitHub's numeric account id. Logins can be renamed; this cannot.
+  providerUserId        String    @unique @map("provider_user_id")
+  login                 String
+  // AES-256-GCM ciphertext. The key lives in the API host's environment.
+  encryptedToken        String    @map("encrypted_token")
+  expiresAt             DateTime? @map("expires_at") @db.Timestamptz(3)
+  encryptedRefreshToken String?   @map("encrypted_refresh_token")
+  refreshExpiresAt      DateTime? @map("refresh_expires_at") @db.Timestamptz(3)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("github_connections")
+}
+
+model GithubInstallation {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  installationId String   @map("installation_id")
+  accountLogin   String   @map("account_login")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, installationId])
+  @@map("github_installations")
+}
+
+model Repository {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  githubRepoId  String   @map("github_repo_id")
+  owner         String
+  name          String
+  description   String?
+  language      String?
+  private       Boolean
+  defaultBranch String   @map("default_branch")
+  htmlUrl       String   @map("html_url")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  snapshots RepositorySnapshot[]
+  activity  ActivityEvent[]
+  tasks     Task[]
+  projects  ProjectRepository[]
+
+  @@unique([userId, githubRepoId])
+  @@unique([id, userId])
+  @@map("repositories")
+}
+
+model RepositorySnapshot {
+  id           String    @id @default(uuid()) @db.Uuid
+  repositoryId String    @map("repository_id") @db.Uuid
+  stars        Int
+  openIssues   Int       @map("open_issues")
+  openPulls    Int       @map("open_pulls")
+  lastCommitAt DateTime? @map("last_commit_at") @db.Timestamptz(3)
+  capturedAt   DateTime  @default(now()) @map("captured_at") @db.Timestamptz(3)
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@index([repositoryId, capturedAt])
+  @@map("repository_snapshots")
+}
+
+model ActivityEvent {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  repositoryId String?  @map("repository_id") @db.Uuid
+  eventType    String   @map("event_type")
+  externalId   String   @map("external_id")
+  payload      Json     @map("payload_json")
+  // When the event happened on GitHub; created_at is when DevDesk first saw it.
+  occurredAt   DateTime @map("occurred_at") @db.Timestamptz(3)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  repository Repository? @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  // Re-syncing the same GitHub event must never create a second row.
+  @@unique([userId, eventType, externalId])
+  @@index([userId, occurredAt])
+  @@index([repositoryId])
+  @@map("activity_events")
+}
+
+enum ProjectStatus {
+  active
+  paused
+  done
+
+  @@map("project_status")
+}
+
+model Project {
+  id          String        @id @default(uuid()) @db.Uuid
+  userId      String        @map("user_id") @db.Uuid
+  name        String
+  description String        @default("")
+  status      ProjectStatus @default(active)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks        Task[]
+  repositories ProjectRepository[]
+
+  // Lets tasks reference (project_id, user_id) together, so the database
+  // itself refuses a task that points at another user's project.
+  @@unique([id, userId])
+  @@index([userId])
+  @@map("projects")
+}
+
+model ProjectRepository {
+  projectId    String @map("project_id") @db.Uuid
+  repositoryId String @map("repository_id") @db.Uuid
+  userId       String @map("user_id") @db.Uuid
+
+  project    Project    @relation(fields: [projectId, userId], references: [id, userId], onDelete: Cascade)
+  repository Repository @relation(fields: [repositoryId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@id([projectId, repositoryId])
+  @@map("project_repositories")
+}
+
+enum TaskPriority {
+  low
+  medium
+  high
+
+  @@map("task_priority")
+}
+
+enum TaskStatus {
+  todo
+  in_progress
+  done
+
+  @@map("task_status")
+}
+
+model Task {
+  id           String       @id @default(uuid()) @db.Uuid
+  userId       String       @map("user_id") @db.Uuid
+  projectId    String       @map("project_id") @db.Uuid
+  repositoryId String?      @map("repository_id") @db.Uuid
+  title        String
+  priority     TaskPriority @default(medium)
+  status       TaskStatus   @default(todo)
+  dueAt        DateTime?    @map("due_at") @db.Date
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project    Project     @relation(fields: [projectId, userId], references: [id, userId], onDelete: Cascade)
+  repository Repository? @relation(fields: [repositoryId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([userId, dueAt])
+  @@index([projectId])
+  @@index([repositoryId])
+  @@map("tasks")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  // Kept when the user is deleted, so the deletion itself stays on record.
+  userId       String?  @map("user_id") @db.Uuid
+  action       String
+  resourceType String   @map("resource_type")
+  resourceId   String?  @map("resource_id")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
