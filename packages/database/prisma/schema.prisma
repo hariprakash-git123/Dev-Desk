@@ -1,5 +1,4 @@
-// DevDesk database schema, Phases 2 to 5.
-// AI and notification tables are added with their own phases.
+// DevDesk database schema, Phases 2 to 6.
 //
 // Ownership rule: every table either has user_id or is reachable only through
 // a row that does. Deleting a user cascades to everything they own.
@@ -28,6 +27,9 @@ model User {
   projects      Project[]
   tasks         Task[]
   monitors      MonitoredUrl[]
+  aiReports     AiReport[]
+  aiUsage       AiUsage[]
+  notifications Notification[]
   auditLogs     AuditLog[]
 
   @@map("users")
@@ -301,4 +303,100 @@ model Incident {
 
   @@index([monitoredUrlId, startedAt])
   @@map("incidents")
+}
+
+// ---- Phase 6: briefings, AI usage accounting and notifications ----
+
+enum AiProvider {
+  preview
+  anthropic
+
+  @@map("ai_provider")
+}
+
+enum AiReportStatus {
+  pending
+  succeeded
+  failed
+
+  @@map("ai_report_status")
+}
+
+model AiReport {
+  id           String         @id @default(uuid()) @db.Uuid
+  userId       String         @map("user_id") @db.Uuid
+  status       AiReportStatus @default(pending)
+  provider     AiProvider
+  // Null for preview briefings, which no model wrote.
+  model        String?
+  factsHash    String         @map("facts_hash")
+  // The authoritative facts, values, labels and links the briefing was built from.
+  facts        Json
+  // Validated summary items. Null until the briefing succeeds.
+  items        Json?
+  // Written by code, never by a model.
+  notCovered   Json           @map("not_covered")
+  droppedItems Int            @default(0) @map("dropped_items")
+  errorCode    String?        @map("error_code")
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt  DateTime?      @map("completed_at") @db.Timestamptz(3)
+
+  user  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  usage AiUsage[]
+
+  @@index([userId, createdAt])
+  @@map("ai_reports")
+}
+
+// Accounting ledger for limits and the monthly budget. It holds no content,
+// and keeps spend on record after briefings are pruned or an account is deleted.
+model AiUsage {
+  id               String         @id @default(uuid()) @db.Uuid
+  userId           String?        @map("user_id") @db.Uuid
+  reportId         String?        @map("report_id") @db.Uuid
+  provider         AiProvider
+  model            String?
+  status           AiReportStatus @default(pending)
+  reservedMicroUsd BigInt         @default(0) @map("reserved_micro_usd")
+  // Actual cost from the token counts the provider reported. Null while pending.
+  costMicroUsd     BigInt?        @map("cost_micro_usd")
+  inputTokens      Int?           @map("input_tokens")
+  outputTokens     Int?           @map("output_tokens")
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  settledAt        DateTime?      @map("settled_at") @db.Timestamptz(3)
+
+  user   User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  report AiReport? @relation(fields: [reportId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([status])
+  @@map("ai_usage")
+}
+
+enum NotificationType {
+  incident_opened
+  incident_resolved
+
+  @@map("notification_type")
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType
+  title     String
+  body      String
+  // Always a server-built in-app path.
+  href      String
+  // One notification per event: a repeat of the same event is skipped.
+  dedupeKey String           @map("dedupe_key")
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  readAt    DateTime?        @map("read_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt])
+  @@map("notifications")
 }

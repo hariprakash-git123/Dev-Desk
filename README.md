@@ -5,23 +5,27 @@ checks in one dashboard, with an optional AI briefing.
 
 ## Status
 
-**Phases 1 to 5 of 7 are built.**
+**Phases 1 to 6 of 7 are built.**
 
 | Works now                                                    | Not built yet                            |
 | ------------------------------------------------------------ | ---------------------------------------- |
-| Sign-in with GitHub, sessions, sign-out, account deletion    | AI briefings (Phase 6)                   |
-| Choosing repositories; live issues and pull requests         | Deployment (Phase 7)                     |
-| Projects and tasks, saved to the database, with linked repos | Review and check status on pull requests |
-| Activity feed: GitHub events, projects, tasks and incidents  | Email or browser alerts                  |
-| Website monitoring: scheduled checks, history, incidents     | End-to-end browser tests (Phase 7)       |
+| Sign-in with GitHub, sessions, sign-out, account deletion    | Deployment (Phase 7)                     |
+| Choosing repositories; live issues and pull requests         | Review and check status on pull requests |
+| Projects and tasks, saved to the database, with linked repos | Overdue-task and browser notifications   |
+| Activity feed: GitHub events, projects, tasks and incidents  | End-to-end browser tests (Phase 7)       |
+| Website monitoring: scheduled checks, history, incidents     |                                          |
+| Briefings built from your own facts, with source links       |                                          |
+| In-app incident notifications                                |                                          |
 | Tests proving two users cannot reach each other's data       |                                          |
 
-Three things to know:
+Things to know:
 
-- **Briefing still shows a hand-written sample**, with a banner saying so. Every other page shows
-  your own data and asks you to sign in first.
-- **Monitoring needs the worker running.** `npm run dev` starts it. Without it, sites show as
-  stale. See [docs/monitoring.md](docs/monitoring.md), including why private addresses are refused.
+- **Briefings are off by default.** `AI_PROVIDER=preview` builds them locally with DevDesk's own
+  templates, labelled "Preview — not AI-written", with no AI and no cost. Real AI briefings need
+  `AI_PROVIDER=anthropic` and an API key. See [docs/ai-briefings.md](docs/ai-briefings.md),
+  including exactly what would be sent to Anthropic.
+- **Monitoring needs the worker running.** `npm run dev` starts it. See
+  [docs/monitoring.md](docs/monitoring.md).
 - **Sign-in needs a GitHub App that you create.** Follow
   [docs/github-app-setup.md](docs/github-app-setup.md).
 
@@ -56,21 +60,22 @@ Open http://localhost:5173. The API runs on port 4000, and the page reaches it t
 
 ## Commands
 
-| Command                | What it does                                            |
-| ---------------------- | ------------------------------------------------------- |
-| `npm run dev:worker`   | Start only the monitoring worker                        |
-| `npm run dev`          | Start the API, the frontend and the monitoring worker   |
-| `npm run dev:web`      | Start only the frontend                                 |
-| `npm run dev:api`      | Start only the API                                      |
-| `npm run db:up`        | Start the local PostgreSQL container                    |
-| `npm run db:deploy`    | Apply existing migrations to the database               |
-| `npm run db:migrate`   | Create a new migration after editing the schema         |
-| `npm run test`         | Run all tests (the API tests need the database running) |
-| `npm run typecheck`    | Check TypeScript types                                  |
-| `npm run lint`         | Run ESLint                                              |
-| `npm run format`       | Format every file with Prettier                         |
-| `npm run format:check` | Check formatting without changing files                 |
-| `npm run build`        | Build the frontend for production                       |
+| Command                | What it does                                              |
+| ---------------------- | --------------------------------------------------------- |
+| `npm run dev:worker`   | Start only the monitoring worker                          |
+| `npm run dev`          | Start the API, the frontend and the monitoring worker     |
+| `npm run dev:web`      | Start only the frontend                                   |
+| `npm run dev:api`      | Start only the API                                        |
+| `npm run db:up`        | Start the local PostgreSQL container                      |
+| `npm run db:deploy`    | Apply existing migrations to the database                 |
+| `npm run db:migrate`   | Create a new migration after editing the schema           |
+| `npm run ai:smoke`     | One real, billed AI request; needs `AI_SMOKE=1` and a key |
+| `npm run test`         | Run all tests (the API tests need the database running)   |
+| `npm run typecheck`    | Check TypeScript types                                    |
+| `npm run lint`         | Run ESLint                                                |
+| `npm run format`       | Format every file with Prettier                           |
+| `npm run format:check` | Check formatting without changing files                   |
+| `npm run build`        | Build the frontend for production                         |
 
 The API tests use a separate database, `devdesk_test`, which they create and erase themselves.
 They refuse to run against any database whose name does not end in `_test`.
@@ -106,8 +111,12 @@ docs/                Architecture plan and GitHub App setup
 | ---------------------------- | -------------------------------------- | ----------------------------- |
 | `workspace-api.ts`           | Today, Projects, Tasks, Activity       | DevDesk API and database      |
 | `github-api.ts`              | Repositories, Issues and pull requests | DevDesk API, read from GitHub |
-| `api.ts` and `mock-data.ts`  | Monitoring, Briefing                   | Invented sample records       |
+| `monitoring-api.ts`          | Monitoring, Today, project pages       | DevDesk API and database      |
+| `briefing-api.ts`            | Briefing                               | DevDesk API and database      |
+| `notifications-api.ts`       | Notification bell                      | DevDesk API and database      |
 
-The activity feed records three things you do in DevDesk: creating a project, creating a task and
-completing a task. Other edits are not recorded. GitHub events arrive when a repository is read,
+No page shows sample data any more.
+
+The activity feed records three things you do in DevDesk (creating a project, creating a task and
+completing a task) and when a monitored site's incident opens or resolves. Other edits are not recorded. GitHub events arrive when a repository is read,
 which happens when you open it or choose **Refresh from GitHub**.

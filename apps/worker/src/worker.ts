@@ -7,7 +7,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createPrismaClient } from '@devdesk/database';
-import { runDueChecks } from '@devdesk/monitoring';
+import { pruneNotifications, runDueChecks } from '@devdesk/monitoring';
 import { pino } from 'pino';
 
 /** How often the worker looks for due checks. Each site still waits its own interval. */
@@ -35,6 +35,8 @@ async function tick() {
     const summary = await runDueChecks(prisma);
     failedRuns = 0;
     if (summary.checked > 0) logger.info({ summary }, 'Checked due sites');
+    const pruned = await pruneNotifications(prisma);
+    if (pruned > 0) logger.info({ pruned }, 'Deleted old read notifications');
   } catch (error) {
     failedRuns++;
     // Repeated failures usually mean the database is unreachable.

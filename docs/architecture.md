@@ -211,3 +211,23 @@ Local development uses Docker Compose for PostgreSQL, with a separate database f
 - Paused sites are not checked on schedule and never raise a "needs you" item; "Check now" still
   works on them.
 - Details for operators, including free-tier limits: [monitoring.md](monitoring.md).
+
+## 13. Changes made while building Phase 6
+
+- One additive migration (`ai_briefings`) creates `ai_reports`, `ai_usage` and `notifications`
+  and three enum types. Nothing existing was altered or dropped. The `ai_usage` table planned in
+  section 3 had never been created; it now exists as a content-free accounting ledger.
+- `AI_PROVIDER` is `off`, `preview` or `anthropic`, defaulting to `off`. Preview is refused in
+  production. The real provider is disabled without `ANTHROPIC_API_KEY`, and the key is kept out
+  of the configuration object.
+- The real provider uses `claude-sonnet-5-5` (ID and prices verified 2026-10-15) with
+  `thinking: between_tools`, effort `low`, structured output, no tools and no fallback.
+- Facts and source links are built on the server from the user's own rows; private repositories
+  appear only as numbered placeholders with counts. Summary sentences are validated against the
+  facts they cite before they are stored.
+- Limits are enforced under a PostgreSQL transaction lock with worst-case reservations, settled to
+  the reported cost afterwards. Unchanged facts reuse the last briefing at no cost.
+- Incident notifications are written in the same transaction as the incident, deduplicated by a
+  unique `(user_id, dedupe_key)`.
+- The last sample data (the Briefing page's) was removed.
+- Operator details: [ai-briefings.md](ai-briefings.md).

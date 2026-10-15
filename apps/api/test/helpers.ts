@@ -3,7 +3,14 @@ import type { Express } from 'express';
 import { pino } from 'pino';
 import request from 'supertest';
 import { createApp } from '../src/app';
-import type { Config } from '../src/config';
+import type { AiConfig, Config } from '../src/config';
+import { createPreviewWriter } from '../src/ai/preview';
+import {
+  WriterError,
+  type BriefingWriter,
+  type WriterInput,
+  type WriterResult,
+} from '../src/ai/writer';
 import { encryptSecret, randomToken, sha256 } from '../src/crypto';
 import {
   GithubError,
@@ -31,6 +38,24 @@ export const testConfig: Config = {
   github: null,
   githubAppSlug: 'devdesk-test',
   monitoringRunSecret: 'test-run-secret-that-is-long-enough-123',
+  ai: {
+    provider: 'anthropic',
+    enabled: true,
+    disabledReason: null,
+    model: 'claude-sonnet-5-5',
+    priceInputPerMTok: 2,
+    priceOutputPerMTok: 10,
+    monthlyBudgetUsd: 10,
+    dailyLimitPerUser: 3,
+    dailyLimitGlobal: 30,
+    cooldownSeconds: 600,
+    maxConcurrent: 2,
+    maxInputChars: 24_000,
+    maxOutputTokens: 1_500,
+    effort: 'low',
+    timeoutMs: 45_000,
+    maxRetries: 0,
+  },
   rateLimitPerMinute: 100_000,
   sessionTtlMs: 60 * 60 * 1000,
 };
@@ -181,31 +206,85 @@ export const down = (reason = 'Server responded with 503 Service Unavailable.'):
   failureReason: reason,
 });
 
+/**
+ * A stand-in for the real AI provider. It never opens a connection: tests
+ * script what it returns or throws, and inspect what it was given. By default
+ * it restates each fact, like a well-behaved model, and reports token usage.
+ */
+export class FakeWriter implements BriefingWriter {
+  provider = 'anthropic' as const;
+  model = 'claude-sonnet-5-5';
+  calls: WriterInput[] = [];
+  /** Answers used in order; when empty, the default answer is used. */
+  queue: Array<WriterResult | WriterError | (() => Promise<WriterResult>)> = [];
+  usage = { inputTokens: 3_000, outputTokens: 400 };
+
+  async write(input: WriterInput): Promise<WriterResult> {
+    this.calls.push(input);
+    const next = this.queue.shift();
+    if (next instanceof WriterError) throw next;
+    if (typeof next === 'function') return next();
+    if (next) return next;
+    return {
+      output: {
+        items: input.facts
+          .slice(0, 4)
+          .map((fact) => ({ text: fact.statement, sourceIds: [fact.id] })),
+      },
+      usage: this.usage,
+    };
+  }
+}
+
 export interface TestContext {
   app: Express;
   prisma: PrismaClient;
   github: FakeGithub;
   checker: FakeChecker;
+  writer: FakeWriter;
 }
 
-export function createTestContext(options: { withGithub?: boolean } = {}): TestContext {
+export function createTestContext(
+  options: {
+    withGithub?: boolean;
+    /** Briefing settings to override, such as limits or the provider. */
+    ai?: Partial<AiConfig>;
+    /** 'fake' (default) scripts the AI; 'preview' uses DevDesk's templates; null switches briefings off. */
+    briefings?: 'fake' | 'preview' | null;
+  } = {},
+): TestContext {
   const prisma = createPrismaClient(testConfig.databaseUrl);
   const github = new FakeGithub();
   const checker = new FakeChecker();
+  const writer = new FakeWriter();
+  const mode = options.briefings === undefined ? 'fake' : options.briefings;
+  const ai: AiConfig = {
+    ...testConfig.ai,
+    ...(mode === 'preview' ? { provider: 'preview' as const } : {}),
+    ...(mode === null
+      ? {
+          provider: 'off' as const,
+          enabled: false,
+          disabledReason: 'Briefings are switched off on this server.',
+        }
+      : {}),
+    ...options.ai,
+  };
   const app = createApp({
-    config: testConfig,
+    config: { ...testConfig, ai },
     prisma,
     github: options.withGithub === false ? null : github,
     logger: pino({ level: 'silent' }),
     checkUrl: checker.check,
     resolveMonitorTarget: checker.resolve,
+    briefingWriter: mode === 'fake' ? writer : mode === 'preview' ? createPreviewWriter() : null,
   });
-  return { app, prisma, github, checker };
+  return { app, prisma, github, checker, writer };
 }
 
 export async function resetDatabase(prisma: PrismaClient): Promise<void> {
   // users cascades to everything owned; audit_logs survives user deletion by design.
-  await prisma.$executeRaw`TRUNCATE TABLE users, audit_logs RESTART IDENTITY CASCADE`;
+  await prisma.$executeRaw`TRUNCATE TABLE users, audit_logs, ai_usage RESTART IDENTITY CASCADE`;
 }
 
 export interface TestUser {

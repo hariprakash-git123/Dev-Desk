@@ -398,6 +398,7 @@ describe('the scheduler endpoint', () => {
       github: null,
       logger: pino({ level: 'silent' }),
       checkUrl: ctx.checker.check,
+      briefingWriter: null,
     });
     const response = await request(app)
       .post('/api/internal/monitoring/run')

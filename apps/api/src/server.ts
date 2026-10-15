@@ -1,6 +1,7 @@
 import { createPrismaClient } from '@devdesk/database';
 import { pino } from 'pino';
 import { checkUrl } from '@devdesk/monitoring';
+import { createBriefingWriter } from './ai/create';
 import { createApp } from './app';
 import { loadConfig, loadDotEnv } from './config';
 import { createGithubClient } from './github';
@@ -12,7 +13,16 @@ const logger = pino({
   level: config.env === 'production' ? 'info' : 'debug',
   // A last line of defence: these fields are never logged on purpose.
   redact: {
-    paths: ['*.authorization', '*.cookie', '*.accessToken', '*.refreshToken', '*.client_secret'],
+    paths: [
+      '*.authorization',
+      '*.cookie',
+      '*.accessToken',
+      '*.refreshToken',
+      '*.client_secret',
+      '*.apiKey',
+      '*["x-api-key"]',
+      '*.ANTHROPIC_API_KEY',
+    ],
     censor: '[redacted]',
   },
 });
@@ -23,9 +33,21 @@ if (!github) {
   logger.warn('GitHub App credentials are not set: sign-in is unavailable.');
 }
 
-const server = createApp({ config, prisma, github, logger, checkUrl }).listen(config.port, () => {
-  logger.info({ port: config.port }, 'DevDesk API listening');
-});
+// The API key is read here once and handed only to the provider. It is not
+// part of the config object, so nothing that logs or returns config can leak it.
+const briefingWriter = createBriefingWriter(config.ai, process.env.ANTHROPIC_API_KEY);
+if (config.ai.enabled) {
+  logger.info({ provider: config.ai.provider, model: briefingWriter?.model }, 'Briefings enabled');
+} else if (config.ai.provider !== 'off') {
+  logger.warn({ provider: config.ai.provider }, config.ai.disabledReason ?? 'Briefings disabled');
+}
+
+const server = createApp({ config, prisma, github, logger, checkUrl, briefingWriter }).listen(
+  config.port,
+  () => {
+    logger.info({ port: config.port }, 'DevDesk API listening');
+  },
+);
 
 async function shutdown(signal: string) {
   logger.info({ signal }, 'Shutting down');

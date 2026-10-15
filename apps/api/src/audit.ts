@@ -10,7 +10,9 @@ export type AuditAction =
   | 'repository.add'
   | 'repository.remove'
   | 'monitor.create'
-  | 'monitor.delete';
+  | 'monitor.delete'
+  | 'briefing.generate'
+  | 'ai.cap_reached';
 
 /**
  * Records a security-relevant action. Only ids and the action name are stored:

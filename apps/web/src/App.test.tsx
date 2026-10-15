@@ -144,6 +144,56 @@ const site = (overrides: Record<string, unknown> = {}) => ({
   openIncident: null,
   ...overrides,
 });
+const briefingStatus = (overrides: Record<string, unknown> = {}) => ({
+  provider: 'preview',
+  available: true,
+  reason: null,
+  model: null,
+  usedToday: 0,
+  dailyLimit: 3,
+  nextAllowedAt: null,
+  monthlyCapReached: false,
+  generating: false,
+  ...overrides,
+});
+const facts = [
+  {
+    id: 'F1',
+    kind: 'task',
+    label: 'Task: Write release notes',
+    statement:
+      'Task “Write release notes” in project Main is 1 day overdue: it was due on 2026-10-14.',
+    href: '/projects/pr1',
+    numbers: [1],
+    dates: [],
+    statuses: ['overdue'],
+    names: [],
+  },
+  {
+    id: 'F2',
+    kind: 'activity',
+    label: 'Activity: octo/site',
+    statement: 'In octo/site, Pull request #2 opened: “Fix footer” on 2026-10-15.',
+    href: 'https://github.com/octo/site/pull/2',
+    numbers: [2],
+    dates: [],
+    statuses: [],
+    names: [],
+  },
+];
+const briefingReport = (overrides: Record<string, unknown> = {}) => ({
+  id: 'b1',
+  provider: 'preview',
+  model: null,
+  status: 'succeeded',
+  createdAt: new Date().toISOString(),
+  facts,
+  items: [{ text: facts[0]!.statement, sourceIds: ['F1'] }],
+  notCovered: ['No sites are monitored, so site health is not covered.'],
+  droppedItems: 0,
+  errorMessage: null,
+  ...overrides,
+});
 const event = (id: string, kind: string, title: string, minutesAgo: number) => ({
   id,
   kind,
@@ -164,6 +214,7 @@ function signInWith(overrides: Record<string, unknown> = {}) {
     'GET /activity?limit=30': [],
     'GET /activity?limit=6': [],
     'GET /monitors': [],
+    'GET /notifications/unread-count': { count: 0 },
     ...overrides,
   };
 }
@@ -179,6 +230,7 @@ describe('signed out', () => {
     ['/issues', 'Sign in to see your issues and pull requests'],
     ['/monitoring', 'Sign in to see your monitored sites'],
     ['/monitoring/m1', 'Sign in to see your monitored sites'],
+    ['/briefing', 'Sign in to see your briefing'],
   ])('%s asks the visitor to sign in and requests no private data', async (path, message) => {
     renderAt(path);
     expect(await screen.findByText(message)).toBeInTheDocument();
@@ -194,11 +246,6 @@ describe('signed out', () => {
 });
 
 describe('sample data banner', () => {
-  it.each(['/briefing'])('is shown on %s, which has no backend yet', async (path) => {
-    renderAt(path);
-    expect(await screen.findByText('Sample data.')).toBeInTheDocument();
-  });
-
   it.each([
     '/',
     '/projects',
@@ -207,10 +254,14 @@ describe('sample data banner', () => {
     '/repositories',
     '/issues',
     '/monitoring',
+    '/briefing',
     '/settings',
   ])('is not shown on %s, which shows real data', async (path) => {
     signInWith({
       'GET /github/available-repos': { manageAccessUrl: null, repositories: [] },
+      'GET /briefings/status': briefingStatus(),
+      'GET /briefings/latest': null,
+      'GET /briefings': [],
     });
     renderAt(path);
     await waitFor(() => expect(calls.length).toBeGreaterThan(1));
@@ -1068,5 +1119,222 @@ describe('Today with monitoring', () => {
     // The paused site is listed, but not as something that needs attention.
     expect(screen.getByText('Old staging')).toBeInTheDocument();
     expect(screen.getByText('Paused')).toBeInTheDocument();
+  });
+});
+
+describe('Briefing', () => {
+  const briefingPage = (overrides: Record<string, unknown> = {}) =>
+    signInWith({
+      'GET /briefings/status': briefingStatus(),
+      'GET /briefings/latest': null,
+      'GET /briefings': [],
+      ...overrides,
+    });
+
+  it('explains when briefings are off and offers no way to generate', async () => {
+    briefingPage({
+      'GET /briefings/status': briefingStatus({
+        provider: 'off',
+        available: false,
+        reason: 'Briefings are switched off on this server.',
+      }),
+    });
+    renderAt('/briefing');
+    expect(await screen.findByText('Briefings off')).toBeInTheDocument();
+    expect(screen.getByText('Briefings are switched off on this server.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Generate briefing' })).toBeDisabled();
+  });
+
+  it('labels a preview briefing as not AI-written, and never as AI', async () => {
+    briefingPage({ 'GET /briefings/latest': briefingReport() });
+    renderAt('/briefing');
+    expect(await screen.findByText('Preview — not AI-written')).toBeInTheDocument();
+    expect(screen.getByText('Preview mode — not AI-written')).toBeInTheDocument();
+    expect(screen.queryByText(/AI-written summary/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/AI briefings/)).not.toBeInTheDocument();
+  });
+
+  it('labels an AI briefing as AI-written, naming the model', async () => {
+    briefingPage({
+      'GET /briefings/status': briefingStatus({
+        provider: 'anthropic',
+        model: 'claude-sonnet-5-5',
+      }),
+      'GET /briefings/latest': briefingReport({
+        provider: 'anthropic',
+        model: 'claude-sonnet-5-5',
+      }),
+    });
+    renderAt('/briefing');
+    expect(await screen.findByText('AI-written summary — check the sources')).toBeInTheDocument();
+    expect(screen.getByText(/Written by claude-sonnet-5-5/)).toBeInTheDocument();
+    expect(screen.queryByText(/Preview — not AI-written/)).not.toBeInTheDocument();
+  });
+
+  it('shows the facts separately, with server-built links', async () => {
+    briefingPage({ 'GET /briefings/latest': briefingReport() });
+    renderAt('/briefing');
+    const factList = await screen.findByRole('list', { name: 'Facts' });
+    expect(within(factList).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(factList).getByRole('link', { name: 'Open in DevDesk' })).toHaveAttribute(
+      'href',
+      '/projects/pr1',
+    );
+    const github = within(factList).getByRole('link', { name: /Open on GitHub/ });
+    expect(github).toHaveAttribute('href', 'https://github.com/octo/site/pull/2');
+    expect(github).toHaveAttribute('rel', 'noopener noreferrer');
+    // The summary's source chip points at the same record.
+    const summary = screen.getByRole('list', { name: 'Summary' });
+    expect(
+      within(summary).getByRole('link', { name: /Source 1: Task: Write release notes/ }),
+    ).toHaveAttribute('href', '/projects/pr1');
+    expect(
+      screen.getByText('No sites are monitored, so site health is not covered.'),
+    ).toBeInTheDocument();
+  });
+
+  it('renders summary text as plain text, never as markup', async () => {
+    briefingPage({
+      'GET /briefings/latest': briefingReport({
+        items: [{ text: '<img src=x onerror=alert(1)> plain', sourceIds: ['F1'] }],
+      }),
+    });
+    const { container } = renderAt('/briefing');
+    expect(await screen.findByText('<img src=x onerror=alert(1)> plain')).toBeInTheDocument();
+    expect(container.querySelector('img')).toBeNull();
+  });
+
+  it('generates with the local date and shows the new briefing', async () => {
+    briefingPage({ 'POST /briefings': { briefing: briefingReport(), reused: false } });
+    const user = userEvent.setup();
+    renderAt('/briefing');
+    await user.click(await screen.findByRole('button', { name: 'Generate briefing' }));
+    await waitFor(() => expect(calls).toContain('POST /briefings'));
+    expect(bodies['POST /briefings']).toEqual({ today: toDateKey(new Date()) });
+  });
+
+  it('says so when nothing has changed and the last briefing is reused', async () => {
+    briefingPage({ 'POST /briefings': { briefing: briefingReport(), reused: true } });
+    const user = userEvent.setup();
+    renderAt('/briefing');
+    await user.click(await screen.findByRole('button', { name: 'Generate briefing' }));
+    expect(
+      await screen.findByText(/Nothing has changed since your last briefing/),
+    ).toBeInTheDocument();
+  });
+
+  it('shows a limit message from the server', async () => {
+    briefingPage({
+      'POST /briefings': () =>
+        fail(429, 'cooldown', 'You can generate another briefing in 9 minutes, at 10:40 UTC.'),
+    });
+    const user = userEvent.setup();
+    renderAt('/briefing');
+    await user.click(await screen.findByRole('button', { name: 'Generate briefing' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('in 9 minutes');
+  });
+
+  it('disables generating while a limit applies, and says until when', async () => {
+    briefingPage({
+      'GET /briefings/status': briefingStatus({
+        usedToday: 3,
+        nextAllowedAt: new Date(Date.now() + 3_600_000).toISOString(),
+      }),
+    });
+    renderAt('/briefing');
+    expect(await screen.findByText('3 of 3 used today')).toBeInTheDocument();
+    expect(screen.getByText(/Next briefing available/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Generate briefing' })).toBeDisabled();
+  });
+
+  it('shows why a failed briefing failed, with the facts still visible', async () => {
+    briefingPage({
+      'GET /briefings/latest': briefingReport({
+        provider: 'anthropic',
+        model: 'claude-sonnet-5-5',
+        status: 'failed',
+        items: [],
+        errorMessage: 'The AI service could not be reached. Try again later.',
+      }),
+    });
+    renderAt('/briefing');
+    expect(
+      await screen.findByText('The AI service could not be reached. Try again later.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Facts' })).toBeInTheDocument();
+  });
+
+  it('counts sentences removed for lack of support', async () => {
+    briefingPage({ 'GET /briefings/latest': briefingReport({ droppedItems: 2 }) });
+    renderAt('/briefing');
+    expect(
+      await screen.findByText(/2 sentences were removed because the facts did not support them/),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('notification bell', () => {
+  const notification = (overrides: Record<string, unknown> = {}) => ({
+    id: 'n1',
+    type: 'incident_opened',
+    title: 'Orders API is down',
+    body: 'Server responded with 503 Service Unavailable.',
+    href: '/monitoring/m1',
+    createdAt: new Date().toISOString(),
+    readAt: null,
+    ...overrides,
+  });
+
+  it('is hidden when signed out', async () => {
+    renderAt('/settings');
+    await screen.findByText('Not signed in', { selector: 'p' });
+    expect(screen.queryByRole('button', { name: /Notifications/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the unread count, lists notifications and opens one, marking it read', async () => {
+    signInWith({
+      'GET /notifications/unread-count': { count: 2 },
+      'GET /notifications?limit=10': [
+        notification(),
+        notification({
+          id: 'n2',
+          type: 'incident_resolved',
+          title: 'Docs recovered',
+          readAt: new Date().toISOString(),
+        }),
+      ],
+      'POST /notifications/n1/read': notification({ readAt: new Date().toISOString() }),
+      'GET /monitors/m1': site(),
+      'GET /monitors/m1/checks': [],
+      'GET /monitors/m1/incidents': [],
+    });
+    const user = userEvent.setup();
+    renderAt('/');
+    const bells = await screen.findAllByRole('button', { name: 'Notifications, 2 unread' });
+    await user.click(bells[0]!);
+    const panel = await screen.findByRole('dialog', { name: 'Notifications' });
+    expect(within(panel).getByText('Orders API is down')).toBeInTheDocument();
+    expect(within(panel).getByText('Docs recovered')).toBeInTheDocument();
+    await user.click(within(panel).getByText('Orders API is down'));
+    await waitFor(() => expect(calls).toContain('POST /notifications/n1/read'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Shop' })).toBeInTheDocument();
+  });
+
+  it('marks all as read', async () => {
+    signInWith({
+      'GET /notifications/unread-count': { count: 1 },
+      'GET /notifications?limit=10': [notification()],
+      'POST /notifications/read-all': { marked: 1 },
+    });
+    const user = userEvent.setup();
+    renderAt('/');
+    await user.click(
+      (await screen.findAllByRole('button', { name: 'Notifications, 1 unread' }))[0]!,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Mark all as read' }));
+    await waitFor(() => expect(calls).toContain('POST /notifications/read-all'));
+    expect(
+      (await screen.findAllByRole('button', { name: 'Notifications' })).length,
+    ).toBeGreaterThan(0);
   });
 });

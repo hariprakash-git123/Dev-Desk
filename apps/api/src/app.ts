@@ -12,6 +12,8 @@ import {
   routeNotFound,
 } from './middleware';
 import { authRoutes } from './routes/auth';
+import { briefingRoutes } from './routes/briefings';
+import { notificationRoutes } from './routes/notifications';
 import { internalRoutes } from './routes/internal';
 import { monitorRoutes } from './routes/monitors';
 import { projectRoutes } from './routes/projects';
@@ -83,6 +85,8 @@ export function createApp(deps: Deps): Express {
   app.use('/api', repositoryRoutes(deps));
   app.use('/api/monitors', requireAuth, monitorRoutes(deps));
   app.use('/api/internal', internalRoutes(deps));
+  app.use('/api/briefings', requireAuth, briefingRoutes(deps));
+  app.use('/api/notifications', requireAuth, notificationRoutes(deps));
 
   app.use(routeNotFound);
   app.use(errorHandler(deps));

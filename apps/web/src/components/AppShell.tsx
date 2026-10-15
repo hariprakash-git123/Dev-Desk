@@ -15,6 +15,7 @@ import {
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useSession } from '../lib/session';
+import { NotificationBell } from './NotificationBell';
 import { cx } from './ui';
 
 const navigation: Array<{ to: string; label: string; icon: LucideIcon; end?: boolean }> = [
@@ -28,11 +29,6 @@ const navigation: Array<{ to: string; label: string; icon: LucideIcon; end?: boo
   { to: '/activity', label: 'Activity', icon: Activity },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
-
-/** Pages with no backend yet. They show invented records and a banner saying so. */
-const SAMPLE_PATHS = ['/briefing'];
-const isSamplePage = (pathname: string) =>
-  SAMPLE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
 function Brand() {
   return (
@@ -113,16 +109,19 @@ export function AppShell() {
       {/* Mobile top bar */}
       <div className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-surface px-4 py-3 lg:hidden">
         <Brand />
-        <button
-          type="button"
-          onClick={() => setMenuOpen((open) => !open)}
-          aria-expanded={menuOpen}
-          aria-controls="mobile-nav"
-          className="flex h-10 w-10 items-center justify-center rounded-lg border border-line"
-        >
-          {menuOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
-          <span className="sr-only">{menuOpen ? 'Close menu' : 'Open menu'}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <NotificationBell />
+          <button
+            type="button"
+            onClick={() => setMenuOpen((open) => !open)}
+            aria-expanded={menuOpen}
+            aria-controls="mobile-nav"
+            className="flex h-10 w-10 items-center justify-center rounded-lg border border-line"
+          >
+            {menuOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
+            <span className="sr-only">{menuOpen ? 'Close menu' : 'Open menu'}</span>
+          </button>
+        </div>
       </div>
       {menuOpen && (
         <nav
@@ -135,13 +134,9 @@ export function AppShell() {
       )}
 
       <div className="min-w-0">
-        {isSamplePage(location.pathname) && (
-          <p className="border-b border-line bg-warn-soft px-4 py-2 text-sm text-ink sm:px-8">
-            <strong className="font-semibold text-warn">Sample data.</strong> This page has no
-            backend yet, so it shows invented records and changes are lost when you reload. Every
-            other page shows your real data.
-          </p>
-        )}
+        <div className="hidden justify-end px-8 pt-4 lg:flex">
+          <NotificationBell />
+        </div>
         <main id="main" className="mx-auto max-w-6xl px-4 py-8 sm:px-8">
           <Outlet />
         </main>

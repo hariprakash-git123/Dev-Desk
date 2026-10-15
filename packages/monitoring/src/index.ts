@@ -10,6 +10,8 @@ export {
 } from './check';
 export {
   CHECK_RETENTION_DAYS,
+  NOTIFICATION_RETENTION_DAYS,
+  pruneNotifications,
   claimDueMonitors,
   recordCheck,
   runDueChecks,

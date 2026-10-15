@@ -260,12 +260,32 @@ export interface ActivityEvent {
   href: string | null;
 }
 
-// ---- AI briefing ----
+// ---- Briefings ----
 
-export interface BriefingSource {
+/** Who wrote a briefing's summary. "preview" is DevDesk's own templates: never an AI model. */
+export type BriefingProvider = 'preview' | 'anthropic';
+
+export type FactKind = 'incident' | 'site' | 'task' | 'project' | 'repository' | 'activity';
+
+/**
+ * One fact, built by the server from the user's own records. Facts are the
+ * authoritative part of a briefing; a summary may only restate them.
+ */
+export interface BriefingFact {
+  /** Short id the summary cites, such as "F3". */
   id: string;
+  kind: FactKind;
+  /** What the fact is about, for the Facts panel and source chips. */
   label: string;
+  /** The fact in one plain sentence, written by the server. */
+  statement: string;
+  /** In-app path or GitHub address, always built by the server. */
   href: string;
+  /** Values a summary sentence citing this fact may mention. */
+  numbers: number[];
+  dates: string[];
+  statuses: string[];
+  names: string[];
 }
 
 export interface BriefingItem {
@@ -273,12 +293,68 @@ export interface BriefingItem {
   sourceIds: string[];
 }
 
-export interface Briefing {
+export interface BriefingReport {
   id: string;
-  generatedAt: string;
+  provider: BriefingProvider;
+  /** The model that wrote the summary. Null for preview briefings. */
+  model: string | null;
+  status: 'succeeded' | 'failed';
+  createdAt: string;
+  facts: BriefingFact[];
   items: BriefingItem[];
-  missingData: string[];
-  sources: BriefingSource[];
+  /** Gaps in the data, written by the server, never by a model. */
+  notCovered: string[];
+  /** Summary sentences removed because the facts did not support them. */
+  droppedItems: number;
+  /** Why a failed briefing failed, in words safe to show. */
+  errorMessage: string | null;
+}
+
+export interface BriefingSummary {
+  id: string;
+  provider: BriefingProvider;
+  status: 'succeeded' | 'failed';
+  createdAt: string;
+  itemCount: number;
+}
+
+export interface BriefingStatus {
+  provider: BriefingProvider | 'off';
+  /** False when briefings are switched off or cannot run; reason says why. */
+  available: boolean;
+  reason: string | null;
+  model: string | null;
+  usedToday: number;
+  dailyLimit: number;
+  /** When the next briefing may be generated, if a limit or cooldown applies. */
+  nextAllowedAt: string | null;
+  monthlyCapReached: boolean;
+  generating: boolean;
+}
+
+export interface GenerateBriefingResult {
+  briefing: BriefingReport;
+  /** True when nothing had changed, so the last briefing was returned without a new one. */
+  reused: boolean;
+}
+
+export const generateBriefingSchema = z.object({
+  /** The viewer's local date, so "overdue" and "due today" match what they see. */
+  today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Send today as YYYY-MM-DD.'),
+});
+
+// ---- Notifications ----
+
+export type NotificationType = 'incident_opened' | 'incident_resolved';
+
+export interface AppNotification {
+  id: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  href: string;
+  createdAt: string;
+  readAt: string | null;
 }
 
 // ---- API contracts (request bodies the Express API accepts) ----

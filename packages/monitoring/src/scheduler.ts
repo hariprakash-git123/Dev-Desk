@@ -30,6 +30,48 @@ function incidentEvent(
 }
 
 /**
+ * An in-app notification for an incident. The unique (user, dedupe key) pair
+ * means a repeat of the same event is skipped rather than notified twice.
+ */
+function notify(
+  tx: Prisma.TransactionClient,
+  entry: {
+    userId: string;
+    type: 'incident_opened' | 'incident_resolved';
+    incidentId: string;
+    title: string;
+    body: string;
+    href: string;
+  },
+) {
+  const event = entry.type === 'incident_opened' ? 'opened' : 'resolved';
+  return tx.notification.createMany({
+    data: [
+      {
+        userId: entry.userId,
+        type: entry.type,
+        title: entry.title,
+        body: entry.body,
+        href: entry.href,
+        dedupeKey: `incident:${entry.incidentId}:${event}`,
+      },
+    ],
+    skipDuplicates: true,
+  });
+}
+
+/** Read notifications older than this are deleted by the worker. */
+export const NOTIFICATION_RETENTION_DAYS = 90;
+
+export async function pruneNotifications(prisma: PrismaClient, now: Date = new Date()) {
+  const cutoff = new Date(now.getTime() - NOTIFICATION_RETENTION_DAYS * 86_400_000);
+  const { count } = await prisma.notification.deleteMany({
+    where: { readAt: { not: null, lt: cutoff } },
+  });
+  return count;
+}
+
+/**
  * Stores one check result and opens or resolves an incident when needed.
  *
  * The first statement updates the site's row, which locks it until the
@@ -73,6 +115,14 @@ export async function recordCheck(
     if (result.outcome === 'up') {
       if (!open) return null;
       await tx.incident.update({ where: { id: open.id }, data: { resolvedAt: at } });
+      await notify(tx, {
+        userId: monitor.userId,
+        type: 'incident_resolved',
+        incidentId: open.id,
+        title: `${monitor.name} recovered`,
+        body: 'The site is answering again.',
+        href,
+      });
       await incidentEvent(
         tx,
         { userId: monitor.userId, type: 'incident_resolved', incidentId: open.id },
@@ -97,6 +147,14 @@ export async function recordCheck(
         startedAt: streak.at(-1)?.checkedAt ?? at,
         cause: `${INCIDENT_FAILURE_THRESHOLD} checks in a row failed. Latest: ${result.failureReason ?? 'unknown'}`,
       },
+    });
+    await notify(tx, {
+      userId: monitor.userId,
+      type: 'incident_opened',
+      incidentId: incident.id,
+      title: `${monitor.name} is down`,
+      body: result.failureReason ?? 'Checks are failing.',
+      href,
     });
     await incidentEvent(
       tx,

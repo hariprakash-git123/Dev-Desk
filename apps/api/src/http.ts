@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Config } from './config';
 import type { GithubClient } from './github';
 import type { CheckResult } from '@devdesk/monitoring';
+import type { BriefingWriter } from './ai/writer';
 
 /** Everything a route needs. Passed in so tests can swap the database and GitHub. */
 export interface Deps {
@@ -16,6 +17,8 @@ export interface Deps {
   checkUrl: (url: string) => Promise<CheckResult>;
   /** Refuses URLs that resolve to private addresses. Tests substitute a fake resolver. */
   resolveMonitorTarget?: (url: string) => Promise<unknown>;
+  /** Writes briefing summaries. Null when briefings are off or cannot run. */
+  briefingWriter: BriefingWriter | null;
 }
 
 export interface Auth {
