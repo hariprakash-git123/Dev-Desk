@@ -17,6 +17,9 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 export function csrfProtection(deps: Deps): RequestHandler {
   return (req, _res, next) => {
     if (SAFE_METHODS.has(req.method)) return next();
+    // Internal endpoints authenticate with a secret header, never with cookies,
+    // so a forged cross-site request has nothing to ride on.
+    if (req.path.startsWith('/api/internal/')) return next();
     const origin = req.get('origin');
     if (origin !== undefined && origin !== deps.config.webOrigin) {
       throw new HttpError(403, 'bad_origin', 'This request came from an unexpected site.');

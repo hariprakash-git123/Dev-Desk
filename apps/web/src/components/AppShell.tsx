@@ -30,7 +30,7 @@ const navigation: Array<{ to: string; label: string; icon: LucideIcon; end?: boo
 ];
 
 /** Pages with no backend yet. They show invented records and a banner saying so. */
-const SAMPLE_PATHS = ['/monitoring', '/briefing'];
+const SAMPLE_PATHS = ['/briefing'];
 const isSamplePage = (pathname: string) =>
   SAMPLE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 

@@ -5,26 +5,25 @@ checks in one dashboard, with an optional AI briefing.
 
 ## Status
 
-**Phases 1 to 4 of 7 are built.**
+**Phases 1 to 5 of 7 are built.**
 
-| Works now                                                       | Not built yet                            |
-| --------------------------------------------------------------- | ---------------------------------------- |
-| Sign-in with GitHub, sessions, sign-out, account deletion       | Real health checks (Phase 5)             |
-| Choosing repositories; live issues and pull requests            | AI briefings (Phase 6)                   |
-| Projects and tasks, saved to the database, with linked repos    | Deployment (Phase 7)                     |
-| Activity feed: GitHub events plus projects and tasks you create | Review and check status on pull requests |
-| Today page built from your real tasks and pull requests         | End-to-end browser tests (Phase 7)       |
-| Tests proving two users cannot reach each other's data          |                                          |
+| Works now                                                    | Not built yet                            |
+| ------------------------------------------------------------ | ---------------------------------------- |
+| Sign-in with GitHub, sessions, sign-out, account deletion    | AI briefings (Phase 6)                   |
+| Choosing repositories; live issues and pull requests         | Deployment (Phase 7)                     |
+| Projects and tasks, saved to the database, with linked repos | Review and check status on pull requests |
+| Activity feed: GitHub events, projects, tasks and incidents  | Email or browser alerts                  |
+| Website monitoring: scheduled checks, history, incidents     | End-to-end browser tests (Phase 7)       |
+| Tests proving two users cannot reach each other's data       |                                          |
 
 Three things to know:
 
-- **Monitoring and Briefing still show sample data**, and say so in a banner. Every other page
-  shows your own data and asks you to sign in first.
+- **Briefing still shows a hand-written sample**, with a banner saying so. Every other page shows
+  your own data and asks you to sign in first.
+- **Monitoring needs the worker running.** `npm run dev` starts it. Without it, sites show as
+  stale. See [docs/monitoring.md](docs/monitoring.md), including why private addresses are refused.
 - **Sign-in needs a GitHub App that you create.** Follow
-  [docs/github-app-setup.md](docs/github-app-setup.md). Until then the sign-in button is switched
-  off.
-- **DevDesk only reads from GitHub.** It asks for read-only access to metadata, contents, issues
-  and pull requests, on the repositories you pick.
+  [docs/github-app-setup.md](docs/github-app-setup.md).
 
 The full plan is in [docs/architecture.md](docs/architecture.md).
 
@@ -59,7 +58,8 @@ Open http://localhost:5173. The API runs on port 4000, and the page reaches it t
 
 | Command                | What it does                                            |
 | ---------------------- | ------------------------------------------------------- |
-| `npm run dev`          | Start the API and the frontend together                 |
+| `npm run dev:worker`   | Start only the monitoring worker                        |
+| `npm run dev`          | Start the API, the frontend and the monitoring worker   |
 | `npm run dev:web`      | Start only the frontend                                 |
 | `npm run dev:api`      | Start only the API                                      |
 | `npm run db:up`        | Start the local PostgreSQL container                    |
@@ -80,13 +80,13 @@ They refuse to run against any database whose name does not end in `_test`.
 ```
 apps/web/            React + Vite + Tailwind frontend
 apps/api/            Express API: sign-in, sessions, projects, tasks
+apps/worker/         Runs scheduled website checks
 packages/database/   Prisma schema, migrations and database client
+packages/monitoring/ Safe URL checks, incident rules and the check scheduler
 packages/shared/     Types and Zod validation shared by the frontend and the API
 docs/                Architecture plan and GitHub App setup
 .github/workflows/   Continuous integration
 ```
-
-`apps/worker` and `packages/monitoring` are added in Phase 5.
 
 ## How your data is protected
 

@@ -192,3 +192,22 @@ Local development uses Docker Compose for PostgreSQL, with a separate database f
 - The Today page's due panel lists overdue tasks first (longest overdue at the top), then tasks due
   today, then the coming week. Due dates are calendar dates compared in the viewer's own timezone
   and never converted through UTC.
+
+## 12. Changes made while building Phase 5
+
+- One migration adds `monitored_urls`, `health_checks` and `incidents`. No third-party package
+  was added: address checks use Node's built-in `net.BlockList`, and requests use `node:http`
+  and `node:https` with a pinned DNS lookup.
+- `packages/monitoring` holds the address policy, the checker and the scheduler. The API (for
+  "Check now" and the scheduler endpoint) and `apps/worker` both use it.
+- Due sites are claimed with `UPDATE … FOR UPDATE SKIP LOCKED`, so several runners never check
+  the same site twice. Recording a result locks the site's row first, so at most one incident is
+  open per site.
+- Node's `BlockList` checks an IPv4 address against IPv6 rules in its `::ffff:` form, so the IPv4
+  and IPv6 rules are kept in separate lists. Without that, blocking IPv4-mapped IPv6 blocked every
+  IPv4 address.
+- A site's project link is checked by the API rather than a composite foreign key, because
+  deleting the project must keep the site and only clear the link.
+- Paused sites are not checked on schedule and never raise a "needs you" item; "Check now" still
+  works on them.
+- Details for operators, including free-tier limits: [monitoring.md](monitoring.md).

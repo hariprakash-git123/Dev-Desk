@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { Config } from './config';
 import type { GithubClient } from './github';
+import type { CheckResult } from '@devdesk/monitoring';
 
 /** Everything a route needs. Passed in so tests can swap the database and GitHub. */
 export interface Deps {
@@ -11,6 +12,10 @@ export interface Deps {
   prisma: PrismaClient;
   github: GithubClient | null;
   logger: Logger;
+  /** Requests a monitored URL once. Tests substitute a fake; production uses the real checker. */
+  checkUrl: (url: string) => Promise<CheckResult>;
+  /** Refuses URLs that resolve to private addresses. Tests substitute a fake resolver. */
+  resolveMonitorTarget?: (url: string) => Promise<unknown>;
 }
 
 export interface Auth {

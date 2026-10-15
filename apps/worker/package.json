@@ -1,0 +1,17 @@
+{
+  "name": "@devdesk/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/worker.ts",
+    "start": "tsx src/worker.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@devdesk/database": "*",
+    "@devdesk/monitoring": "*",
+    "pino": "^10.4.0",
+    "tsx": "^4.23.15"
+  }
+}

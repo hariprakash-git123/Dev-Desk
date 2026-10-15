@@ -3,17 +3,20 @@ import { Link } from 'react-router-dom';
 import { ActivityRow, TaskRow } from '../components/rows';
 import { SignInGate } from '../components/SignInGate';
 import { AsyncView, cx, EmptyState, Panel } from '../components/ui';
+import { SiteList } from '../components/SiteList';
 import * as github from '../lib/github-api';
+import * as monitoring from '../lib/monitoring-api';
 import { buildAttentionList, outstandingTasks } from '../lib/status';
 import { useAsync } from '../lib/useAsync';
 import * as workspace from '../lib/workspace-api';
 
 async function loadDashboard() {
-  const [repositories, projects, tasks, activity] = await Promise.all([
+  const [repositories, projects, tasks, activity, monitors] = await Promise.all([
     github.listTrackedRepositories(),
     workspace.listProjects(),
     workspace.listTasks(),
     workspace.listActivity({ limit: 6 }),
+    monitoring.listMonitors(),
   ]);
   // Pull requests are read live from GitHub, one repository at a time. If
   // GitHub fails for one, the rest of the page should still load.
@@ -24,7 +27,7 @@ async function loadDashboard() {
     outcome.status === 'fulfilled' ? outcome.value : [],
   );
   const pullsUnavailable = perRepository.some((outcome) => outcome.status === 'rejected');
-  return { repositories, projects, tasks, activity, pulls, pullsUnavailable };
+  return { repositories, projects, tasks, activity, pulls, pullsUnavailable, monitors };
 }
 
 const attentionBar = { down: 'bg-down', warn: 'bg-warn', accent: 'bg-accent' } as const;
@@ -46,11 +49,14 @@ function Today() {
       {(data) => {
         const repoName = (id: string) =>
           data.repositories.find((repo) => repo.id === id)?.name ?? 'Unknown repository';
-        // Monitoring has no backend yet, so no site can appear here.
+        // Paused sites are left out: nobody is expecting them to be checked.
+        const watched = data.monitors.filter((monitor) => monitor.enabled);
         const attention = buildAttentionList({
-          monitors: [],
-          checks: [],
-          incidents: [],
+          monitors: watched,
+          checks: watched.flatMap((monitor) => monitor.recentChecks),
+          incidents: watched.flatMap((monitor) =>
+            monitor.openIncident ? [monitor.openIncident] : [],
+          ),
           tasks: data.tasks,
           pulls: data.pulls,
           repoName,
@@ -143,10 +149,12 @@ function Today() {
                       ' GitHub could not be read for at least one repository, so this may be low.'}
                   </p>
                 </Panel>
-                <Panel title="Sites">
-                  <EmptyState title="Monitoring arrives in Phase 5">
-                    The health of your deployed sites will appear here.
-                  </EmptyState>
+                <Panel title="Sites" action={<PanelLink to="/monitoring">All sites</PanelLink>}>
+                  <SiteList
+                    monitors={data.monitors}
+                    emptyTitle="No sites monitored yet"
+                    emptyText="Add a deployed site to see whether it is answering."
+                  />
                 </Panel>
               </div>
             </div>

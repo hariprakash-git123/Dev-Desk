@@ -8,7 +8,9 @@ export type AuditAction =
   | 'project.create'
   | 'project.delete'
   | 'repository.add'
-  | 'repository.remove';
+  | 'repository.remove'
+  | 'monitor.create'
+  | 'monitor.delete';
 
 /**
  * Records a security-relevant action. Only ids and the action name are stored:

@@ -103,6 +103,12 @@ export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 
 export const MAX_MONITORS_PER_USER = 5;
 export const MIN_CHECK_INTERVAL_SECONDS = 300;
+/** Failed checks in a row before an incident opens. One success resolves it. */
+export const INCIDENT_FAILURE_THRESHOLD = 3;
+/** How soon "Check now" can be used again on the same site. */
+export const CHECK_NOW_COOLDOWN_SECONDS = 60;
+/** How many recent checks the site list includes, for the pulse strip. */
+export const RECENT_CHECKS = 30;
 
 export type CheckOutcome = 'up' | 'down';
 
@@ -131,6 +137,15 @@ export interface Monitor {
   url: string;
   intervalSeconds: number;
   enabled: boolean;
+  /** When the last check finished. Null until the first check. */
+  lastCheckedAt?: string | null;
+}
+
+/** A site with what the list and dashboard need to show its state. */
+export interface MonitorSummary extends Monitor {
+  /** Newest first, at most RECENT_CHECKS. */
+  recentChecks: HealthCheck[];
+  openIncident: Incident | null;
 }
 
 /**
@@ -177,6 +192,17 @@ export const createMonitorSchema = z.object({
     .max(86_400),
 });
 export type CreateMonitorInput = z.infer<typeof createMonitorSchema>;
+
+export const updateMonitorSchema = z
+  .object({
+    name: createMonitorSchema.shape.name,
+    projectId: createMonitorSchema.shape.projectId,
+    intervalSeconds: createMonitorSchema.shape.intervalSeconds,
+    enabled: z.boolean(),
+  })
+  .partial()
+  .refine((value) => Object.keys(value).length > 0, 'Send at least one field to change.');
+export type UpdateMonitorInput = z.infer<typeof updateMonitorSchema>;
 
 export function isObviouslyInternalHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');

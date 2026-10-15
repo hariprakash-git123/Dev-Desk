@@ -18,6 +18,9 @@ export const eventKind: Record<string, ActivityKind> = {
   task_created: 'task',
   task_completed: 'task',
   project_created: 'project',
+  // Written by the monitoring package when an incident opens or resolves.
+  incident_opened: 'incident',
+  incident_resolved: 'incident',
 };
 
 /** The stored event types behind each feed filter. */

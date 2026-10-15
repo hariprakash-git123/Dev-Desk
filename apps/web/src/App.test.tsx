@@ -122,6 +122,28 @@ const task = {
   dueAt: null,
   createdAt: new Date().toISOString(),
 };
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const checkAt = (minutes: number, outcome: 'up' | 'down' = 'up') => ({
+  id: `c${minutes}`,
+  monitorId: 'm1',
+  outcome,
+  statusCode: outcome === 'up' ? 200 : 503,
+  responseMs: outcome === 'up' ? 140 : 90,
+  failureReason: outcome === 'up' ? null : 'Server responded with 503 Service Unavailable.',
+  checkedAt: minutesAgo(minutes),
+});
+const site = (overrides: Record<string, unknown> = {}) => ({
+  id: 'm1',
+  projectId: null,
+  name: 'Shop',
+  url: 'https://shop.example.com/health',
+  intervalSeconds: 300,
+  enabled: true,
+  lastCheckedAt: minutesAgo(2),
+  recentChecks: [checkAt(2), checkAt(7)],
+  openIncident: null,
+  ...overrides,
+});
 const event = (id: string, kind: string, title: string, minutesAgo: number) => ({
   id,
   kind,
@@ -141,6 +163,7 @@ function signInWith(overrides: Record<string, unknown> = {}) {
     'GET /tasks': [],
     'GET /activity?limit=30': [],
     'GET /activity?limit=6': [],
+    'GET /monitors': [],
     ...overrides,
   };
 }
@@ -154,6 +177,8 @@ describe('signed out', () => {
     ['/activity', 'Sign in to see your activity'],
     ['/repositories', 'Sign in to see your repositories'],
     ['/issues', 'Sign in to see your issues and pull requests'],
+    ['/monitoring', 'Sign in to see your monitored sites'],
+    ['/monitoring/m1', 'Sign in to see your monitored sites'],
   ])('%s asks the visitor to sign in and requests no private data', async (path, message) => {
     renderAt(path);
     expect(await screen.findByText(message)).toBeInTheDocument();
@@ -169,25 +194,28 @@ describe('signed out', () => {
 });
 
 describe('sample data banner', () => {
-  it.each(['/monitoring', '/monitoring/monitor-1', '/briefing'])(
-    'is shown on %s, which has no backend yet',
-    async (path) => {
-      renderAt(path);
-      expect(await screen.findByText('Sample data.')).toBeInTheDocument();
-    },
-  );
+  it.each(['/briefing'])('is shown on %s, which has no backend yet', async (path) => {
+    renderAt(path);
+    expect(await screen.findByText('Sample data.')).toBeInTheDocument();
+  });
 
-  it.each(['/', '/projects', '/tasks', '/activity', '/repositories', '/issues', '/settings'])(
-    'is not shown on %s, which shows real data',
-    async (path) => {
-      signInWith({
-        'GET /github/available-repos': { manageAccessUrl: null, repositories: [] },
-      });
-      renderAt(path);
-      await waitFor(() => expect(calls.length).toBeGreaterThan(1));
-      expect(screen.queryByText('Sample data.')).not.toBeInTheDocument();
-    },
-  );
+  it.each([
+    '/',
+    '/projects',
+    '/tasks',
+    '/activity',
+    '/repositories',
+    '/issues',
+    '/monitoring',
+    '/settings',
+  ])('is not shown on %s, which shows real data', async (path) => {
+    signInWith({
+      'GET /github/available-repos': { manageAccessUrl: null, repositories: [] },
+    });
+    renderAt(path);
+    await waitFor(() => expect(calls.length).toBeGreaterThan(1));
+    expect(screen.queryByText('Sample data.')).not.toBeInTheDocument();
+  });
 });
 
 describe('Today', () => {
@@ -213,7 +241,7 @@ describe('Today', () => {
       expect.stringContaining('Due today task'),
     ]);
     expect(screen.queryByText('Finished late')).not.toBeInTheDocument();
-    expect(screen.getByText('Monitoring arrives in Phase 5')).toBeInTheDocument();
+    expect(screen.getByText('No sites monitored yet')).toBeInTheDocument();
   });
 
   it('lists the overdue task above today’s task in the due panel, with no-date tasks left out', async () => {
@@ -420,11 +448,16 @@ describe('Projects', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('That project was not found.');
   });
 
-  it('says monitoring is not available yet instead of showing sample sites', async () => {
-    projectPage();
+  it('lists only the sites linked to this project', async () => {
+    projectPage({
+      'GET /monitors': [
+        site({ id: 'm1', name: 'Shop', projectId: 'pr1' }),
+        site({ id: 'm2', name: 'Unrelated blog', projectId: null }),
+      ],
+    });
     renderAt('/projects/pr1');
-    expect(await screen.findByText('Monitoring arrives in Phase 5')).toBeInTheDocument();
-    expect(screen.queryByText(/example\.com/)).not.toBeInTheDocument();
+    expect(await screen.findByText('Shop')).toBeInTheDocument();
+    expect(screen.queryByText('Unrelated blog')).not.toBeInTheDocument();
   });
 });
 
@@ -839,8 +872,16 @@ describe('Settings and sign-in (Phase 2 regression)', () => {
   });
 });
 
-describe('Monitoring (sample data)', () => {
-  it('refuses a private network address', async () => {
+describe('Monitoring', () => {
+  it('explains how to start when no site is monitored', async () => {
+    signInWith();
+    renderAt('/monitoring');
+    expect(await screen.findByText('No sites monitored yet')).toBeInTheDocument();
+    expect(screen.getByText('Sites (0 of 5)')).toBeInTheDocument();
+  });
+
+  it('refuses a private network address in the browser, before asking the server', async () => {
+    signInWith();
     const user = userEvent.setup();
     renderAt('/monitoring');
     await user.type(await screen.findByLabelText('Name'), 'Router');
@@ -849,5 +890,183 @@ describe('Monitoring (sample data)', () => {
     expect(
       screen.getByText('Local and private network addresses cannot be monitored.'),
     ).toBeInTheDocument();
+    expect(calls).not.toContain('POST /monitors');
+  });
+
+  it('adds a site through the API with the chosen project and interval', async () => {
+    signInWith({ 'GET /projects': [project], 'POST /monitors': site() });
+    const user = userEvent.setup();
+    renderAt('/monitoring');
+    await user.type(await screen.findByLabelText('Name'), 'Shop');
+    await user.type(screen.getByLabelText('URL'), 'https://shop.example.com/health');
+    await user.selectOptions(screen.getByLabelText('Project (optional)'), 'pr1');
+    await user.selectOptions(screen.getByLabelText('Check'), '900');
+    await user.click(screen.getByRole('button', { name: 'Add site' }));
+    await waitFor(() => expect(calls).toContain('POST /monitors'));
+    expect(bodies['POST /monitors']).toEqual({
+      name: 'Shop',
+      url: 'https://shop.example.com/health',
+      projectId: 'pr1',
+      intervalSeconds: 900,
+    });
+  });
+
+  it('shows the server’s reason under the URL and keeps what was typed', async () => {
+    signInWith({
+      'POST /monitors': () =>
+        fail(400, 'invalid_input', 'Some fields are not valid.', {
+          url: 'Local and private network addresses cannot be monitored.',
+        }),
+    });
+    const user = userEvent.setup();
+    renderAt('/monitoring');
+    await user.type(await screen.findByLabelText('Name'), 'Sneaky');
+    await user.type(screen.getByLabelText('URL'), 'https://points-inside.example.com');
+    await user.click(screen.getByRole('button', { name: 'Add site' }));
+    expect(
+      await screen.findByText('Local and private network addresses cannot be monitored.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('URL')).toHaveValue('https://points-inside.example.com');
+    expect(screen.getByLabelText('URL')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('hides the form at the five-site limit', async () => {
+    signInWith({
+      'GET /monitors': Array.from({ length: 5 }, (_, i) =>
+        site({ id: `m${i}`, name: `Site ${i}`, url: `https://s${i}.example.com/` }),
+      ),
+    });
+    renderAt('/monitoring');
+    expect(
+      await screen.findByText('You are monitoring the maximum of 5 sites'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add site' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['up', site(), 'Up'],
+    ['down', site({ recentChecks: [checkAt(2, 'down'), checkAt(7)] }), 'Down'],
+    ['stale', site({ recentChecks: [checkAt(60)], lastCheckedAt: minutesAgo(60) }), 'Stale'],
+    ['not checked yet', site({ recentChecks: [], lastCheckedAt: null }), 'No checks yet'],
+    ['paused', site({ enabled: false, recentChecks: [checkAt(60, 'down')] }), 'Paused'],
+  ])('labels a site that is %s', async (_label, summary, badge) => {
+    signInWith({ 'GET /monitors': [summary] });
+    renderAt('/monitoring');
+    const row = (await screen.findByText('Shop')).closest('a')!;
+    expect(within(row).getByText(badge)).toBeInTheDocument();
+  });
+
+  const sitePage = (overrides: Record<string, unknown> = {}) =>
+    signInWith({
+      'GET /monitors/m1': site(),
+      'GET /monitors/m1/checks': [checkAt(2), checkAt(7, 'down')],
+      'GET /monitors/m1/incidents': [],
+      ...overrides,
+    });
+
+  it('shows the check history and uptime from real checks', async () => {
+    sitePage();
+    renderAt('/monitoring/m1');
+    expect(await screen.findByText('50.0%')).toBeInTheDocument();
+    expect(screen.getByText('Server responded with 503 Service Unavailable.')).toBeInTheDocument();
+    expect(screen.getByText('No incidents recorded')).toBeInTheDocument();
+  });
+
+  it('runs Check now on the server and reloads the page', async () => {
+    sitePage({ 'POST /monitors/m1/check': site() });
+    const user = userEvent.setup();
+    renderAt('/monitoring/m1');
+    await user.click(await screen.findByRole('button', { name: 'Check now' }));
+    await waitFor(() => expect(calls).toContain('POST /monitors/m1/check'));
+    await waitFor(() =>
+      expect(calls.filter((key) => key === 'GET /monitors/m1/checks')).toHaveLength(2),
+    );
+  });
+
+  it('explains the one-minute limit on Check now', async () => {
+    sitePage({
+      'POST /monitors/m1/check': () =>
+        fail(429, 'check_cooldown', 'This site was just checked. Try again in 42 seconds.'),
+    });
+    const user = userEvent.setup();
+    renderAt('/monitoring/m1');
+    await user.click(await screen.findByRole('button', { name: 'Check now' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again in 42 seconds.');
+  });
+
+  it('pauses scheduled checks', async () => {
+    sitePage({ 'PATCH /monitors/m1': site({ enabled: false }) });
+    const user = userEvent.setup();
+    renderAt('/monitoring/m1');
+    await user.click(await screen.findByRole('button', { name: 'Pause checks' }));
+    await waitFor(() => expect(calls).toContain('PATCH /monitors/m1'));
+    expect(bodies['PATCH /monitors/m1']).toEqual({ enabled: false });
+  });
+
+  it('removes a site only after confirmation', async () => {
+    sitePage({ 'DELETE /monitors/m1': undefined });
+    const user = userEvent.setup();
+    renderAt('/monitoring/m1');
+    await user.click(await screen.findByRole('button', { name: 'Remove site' }));
+    expect(calls).not.toContain('DELETE /monitors/m1');
+    await user.click(screen.getByRole('button', { name: 'Remove Shop and its history' }));
+    await waitFor(() => expect(calls).toContain('DELETE /monitors/m1'));
+  });
+
+  it('shows an open incident and flags stale data separately', async () => {
+    sitePage({
+      'GET /monitors/m1': site({ recentChecks: [checkAt(60, 'down')] }),
+      'GET /monitors/m1/checks': [checkAt(60, 'down')],
+      'GET /monitors/m1/incidents': [
+        {
+          id: 'i1',
+          monitorId: 'm1',
+          startedAt: minutesAgo(70),
+          resolvedAt: null,
+          cause: '3 checks in a row failed. Latest: Server responded with 503 Service Unavailable.',
+        },
+      ],
+    });
+    renderAt('/monitoring/m1');
+    expect(await screen.findByText('Open')).toBeInTheDocument();
+    expect(screen.getByText('Stale data.')).toBeInTheDocument();
+  });
+});
+
+describe('Today with monitoring', () => {
+  it('puts a site that is down at the top, and ignores paused sites', async () => {
+    signInWith({
+      'GET /tasks': [{ ...task, id: 't-late', title: 'Late task', dueAt: day(-1) }],
+      'GET /monitors': [
+        site({
+          name: 'Orders API',
+          recentChecks: [checkAt(2, 'down'), checkAt(7, 'down'), checkAt(12, 'down')],
+          openIncident: {
+            id: 'i1',
+            monitorId: 'm1',
+            startedAt: minutesAgo(12),
+            resolvedAt: null,
+            cause: '3 checks in a row failed.',
+          },
+        }),
+        site({
+          id: 'm2',
+          name: 'Old staging',
+          enabled: false,
+          recentChecks: [checkAt(400, 'down')],
+        }),
+      ],
+    });
+    renderAt('/');
+    const items = within(
+      await screen.findByRole('region', { name: 'Needs attention' }),
+    ).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringContaining('Orders API is down'),
+      expect.stringContaining('Late task'),
+    ]);
+    // The paused site is listed, but not as something that needs attention.
+    expect(screen.getByText('Old staging')).toBeInTheDocument();
+    expect(screen.getByText('Paused')).toBeInTheDocument();
   });
 });

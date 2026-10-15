@@ -17,6 +17,7 @@ import {
   type GithubUser,
 } from '../src/github';
 import { testDatabaseUrl } from './database-url';
+import { resolveTarget, UnsafeTargetError, type CheckResult } from '@devdesk/monitoring';
 
 export const WEB_ORIGIN = 'http://localhost:5173';
 export const SESSION_COOKIE = 'devdesk_session';
@@ -29,6 +30,7 @@ export const testConfig: Config = {
   tokenEncryptionKey: Buffer.alloc(32, 7),
   github: null,
   githubAppSlug: 'devdesk-test',
+  monitoringRunSecret: 'test-run-secret-that-is-long-enough-123',
   rateLimitPerMinute: 100_000,
   sessionTtlMs: 60 * 60 * 1000,
 };
@@ -139,22 +141,66 @@ export function githubRepo(
   };
 }
 
+/**
+ * A stand-in for the URL checker. Tests script each URL's answer; unscripted
+ * URLs are up. resolve() applies the real address policy to IP literals and
+ * treats names ending in .internal.test as private.
+ */
+export class FakeChecker {
+  answers = new Map<string, CheckResult[]>();
+  checked: string[] = [];
+
+  /** Queue answers for a URL; the last one repeats. */
+  script(url: string, ...results: CheckResult[]) {
+    this.answers.set(url, results);
+  }
+  check = async (url: string): Promise<CheckResult> => {
+    this.checked.push(url);
+    const queue = this.answers.get(url);
+    if (!queue || queue.length === 0) return up();
+    return queue.length > 1 ? queue.shift()! : queue[0]!;
+  };
+  resolve = async (url: string) => {
+    if (new URL(url).hostname.endsWith('.internal.test')) {
+      throw new UnsafeTargetError('Local and private network addresses cannot be monitored.');
+    }
+    return resolveTarget(url, { resolve: async () => [{ address: '93.184.216.34', family: 4 }] });
+  };
+}
+
+export const up = (statusCode = 200): CheckResult => ({
+  outcome: 'up',
+  statusCode,
+  responseMs: 120,
+  failureReason: null,
+});
+export const down = (reason = 'Server responded with 503 Service Unavailable.'): CheckResult => ({
+  outcome: 'down',
+  statusCode: 503,
+  responseMs: 80,
+  failureReason: reason,
+});
+
 export interface TestContext {
   app: Express;
   prisma: PrismaClient;
   github: FakeGithub;
+  checker: FakeChecker;
 }
 
 export function createTestContext(options: { withGithub?: boolean } = {}): TestContext {
   const prisma = createPrismaClient(testConfig.databaseUrl);
   const github = new FakeGithub();
+  const checker = new FakeChecker();
   const app = createApp({
     config: testConfig,
     prisma,
     github: options.withGithub === false ? null : github,
     logger: pino({ level: 'silent' }),
+    checkUrl: checker.check,
+    resolveMonitorTarget: checker.resolve,
   });
-  return { app, prisma, github };
+  return { app, prisma, github, checker };
 }
 
 export async function resetDatabase(prisma: PrismaClient): Promise<void> {

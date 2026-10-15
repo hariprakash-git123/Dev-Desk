@@ -10,8 +10,15 @@ import { errorMessage } from '../lib/session';
 import { useAsync } from '../lib/useAsync';
 import * as workspace from '../lib/workspace-api';
 
-/** The kinds DevDesk records today. Incidents and briefings join in later phases. */
-const filterKinds: ActivityKind[] = ['commit', 'issue', 'pull_request', 'task', 'project'];
+/** The kinds DevDesk records today. Briefings join in Phase 6. */
+const filterKinds: ActivityKind[] = [
+  'commit',
+  'issue',
+  'pull_request',
+  'task',
+  'project',
+  'incident',
+];
 
 function Feed({ kind }: { kind: ActivityKind | 'all' }) {
   const filter = kind === 'all' ? undefined : kind;

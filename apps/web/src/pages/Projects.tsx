@@ -15,7 +15,9 @@ import {
   Panel,
   type Tone,
 } from '../components/ui';
+import { SiteList } from '../components/SiteList';
 import * as github from '../lib/github-api';
+import * as monitoring from '../lib/monitoring-api';
 import { errorMessage } from '../lib/session';
 import { useAsync } from '../lib/useAsync';
 import * as workspace from '../lib/workspace-api';
@@ -135,13 +137,14 @@ export function Projects() {
 function ProjectView({ id }: { id: string }) {
   const navigate = useNavigate();
   const result = useAsync(async () => {
-    const [project, tasks, projects, repositories] = await Promise.all([
+    const [project, tasks, projects, repositories, monitors] = await Promise.all([
       workspace.getProject(id),
       workspace.listTasks(id),
       workspace.listProjects(),
       github.listTrackedRepositories(),
+      monitoring.listMonitors(),
     ]);
-    return { project, tasks, projects, repositories };
+    return { project, tasks, projects, repositories, monitors };
   }, [id]);
   const [mode, setMode] = useState<'view' | 'edit' | 'delete'>('view');
   const [deleting, setDeleting] = useState(false);
@@ -161,7 +164,7 @@ function ProjectView({ id }: { id: string }) {
 
   return (
     <AsyncView result={result} rows={4}>
-      {({ project, tasks, projects, repositories }) => {
+      {({ project, tasks, projects, repositories, monitors }) => {
         const linked = repositories.filter((repo) => project.repositoryIds.includes(repo.id));
         return (
           <>
@@ -268,9 +271,11 @@ function ProjectView({ id }: { id: string }) {
                   )}
                 </Panel>
                 <Panel title="Sites">
-                  <EmptyState title="Monitoring arrives in Phase 5">
-                    Sites linked to this project will be listed here.
-                  </EmptyState>
+                  <SiteList
+                    monitors={monitors.filter((monitor) => monitor.projectId === project.id)}
+                    emptyTitle="No sites linked"
+                    emptyText="Choose this project when you add a site on the Monitoring page."
+                  />
                 </Panel>
               </div>
             </div>

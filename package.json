@@ -13,9 +13,10 @@
   ],
   "scripts": {
     "postinstall": "npm run generate -w @devdesk/database",
-    "dev": "concurrently -n api,web -c blue,green \"npm run dev -w @devdesk/api\" \"npm run dev -w @devdesk/web\"",
+    "dev": "concurrently -n api,web,worker -c blue,green,magenta \"npm run dev -w @devdesk/api\" \"npm run dev -w @devdesk/web\" \"npm run dev -w @devdesk/worker\"",
     "dev:web": "npm run dev -w @devdesk/web",
     "dev:api": "npm run dev -w @devdesk/api",
+    "dev:worker": "npm run dev -w @devdesk/worker",
     "db:up": "docker compose up -d --wait",
     "db:migrate": "npm run migrate:dev -w @devdesk/database",
     "db:deploy": "npm run migrate:deploy -w @devdesk/database",

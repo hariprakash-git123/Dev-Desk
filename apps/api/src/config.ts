@@ -32,6 +32,11 @@ const envSchema = z.object({
   GITHUB_APP_CLIENT_SECRET: optionalText,
   /** The app's URL name, as in github.com/apps/<slug>. Not a secret. */
   GITHUB_APP_SLUG: optionalText,
+  /** Shared secret for POST /api/internal/monitoring/run. The endpoint is off when unset. */
+  MONITORING_RUN_SECRET: optionalText.refine(
+    (value) => value === undefined || value.length >= 32,
+    'MONITORING_RUN_SECRET must be at least 32 characters.',
+  ),
 });
 
 export interface Config {
@@ -42,6 +47,7 @@ export interface Config {
   tokenEncryptionKey: Buffer;
   github: { clientId: string; clientSecret: string } | null;
   githubAppSlug: string | null;
+  monitoringRunSecret: string | null;
   /** Requests allowed per IP per minute across the API. */
   rateLimitPerMinute: number;
   sessionTtlMs: number;
@@ -72,6 +78,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         ? { clientId: values.GITHUB_APP_CLIENT_ID, clientSecret: values.GITHUB_APP_CLIENT_SECRET }
         : null,
     githubAppSlug: values.GITHUB_APP_SLUG ?? null,
+    monitoringRunSecret: values.MONITORING_RUN_SECRET ?? null,
     rateLimitPerMinute: 300,
     sessionTtlMs: 7 * 24 * 60 * 60 * 1000,
   };

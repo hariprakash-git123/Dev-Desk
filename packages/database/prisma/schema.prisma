@@ -1,5 +1,5 @@
-// DevDesk database schema, Phases 2 and 3.
-// Monitoring, AI and notification tables are added with their own phases.
+// DevDesk database schema, Phases 2 to 5.
+// AI and notification tables are added with their own phases.
 //
 // Ownership rule: every table either has user_id or is reachable only through
 // a row that does. Deleting a user cascades to everything they own.
@@ -27,6 +27,7 @@ model User {
   activity      ActivityEvent[]
   projects      Project[]
   tasks         Task[]
+  monitors      MonitoredUrl[]
   auditLogs     AuditLog[]
 
   @@map("users")
@@ -160,6 +161,7 @@ model Project {
   user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   tasks        Task[]
   repositories ProjectRepository[]
+  monitors     MonitoredUrl[]
 
   // Lets tasks reference (project_id, user_id) together, so the database
   // itself refuses a task that points at another user's project.
@@ -232,4 +234,71 @@ model AuditLog {
 
   @@index([userId, createdAt])
   @@map("audit_logs")
+}
+
+// ---- Phase 5: website monitoring ----
+
+model MonitoredUrl {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  // Optional link to one of the same user's projects (checked by the API).
+  projectId       String?   @map("project_id") @db.Uuid
+  name            String
+  url             String
+  intervalSeconds Int       @map("interval_seconds")
+  enabled         Boolean   @default(true)
+  // The scheduler claims rows whose next_check_at has passed.
+  nextCheckAt     DateTime  @default(now()) @map("next_check_at") @db.Timestamptz(3)
+  lastCheckedAt   DateTime? @map("last_checked_at") @db.Timestamptz(3)
+  // Failed checks in a row; an incident opens when this reaches the threshold.
+  failureStreak   Int       @default(0) @map("failure_streak")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project   Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  checks    HealthCheck[]
+  incidents Incident[]
+
+  @@unique([userId, url])
+  @@index([userId])
+  @@index([enabled, nextCheckAt])
+  @@index([projectId])
+  @@map("monitored_urls")
+}
+
+enum CheckOutcome {
+  up
+  down
+
+  @@map("check_outcome")
+}
+
+model HealthCheck {
+  id             String       @id @default(uuid()) @db.Uuid
+  monitoredUrlId String       @map("monitored_url_id") @db.Uuid
+  outcome        CheckOutcome
+  statusCode     Int?         @map("status_code")
+  responseMs     Int?         @map("response_ms")
+  // A short, fixed description. Never the response body or headers.
+  failureReason  String?      @map("failure_reason")
+  checkedAt      DateTime     @default(now()) @map("checked_at") @db.Timestamptz(3)
+
+  monitor MonitoredUrl @relation(fields: [monitoredUrlId], references: [id], onDelete: Cascade)
+
+  @@index([monitoredUrlId, checkedAt])
+  @@map("health_checks")
+}
+
+model Incident {
+  id             String    @id @default(uuid()) @db.Uuid
+  monitoredUrlId String    @map("monitored_url_id") @db.Uuid
+  startedAt      DateTime  @map("started_at") @db.Timestamptz(3)
+  resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(3)
+  cause          String
+
+  monitor MonitoredUrl @relation(fields: [monitoredUrlId], references: [id], onDelete: Cascade)
+
+  @@index([monitoredUrlId, startedAt])
+  @@map("incidents")
 }
