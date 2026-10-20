@@ -42,12 +42,17 @@ if (config.ai.enabled) {
   logger.warn({ provider: config.ai.provider }, config.ai.disabledReason ?? 'Briefings disabled');
 }
 
-const server = createApp({ config, prisma, github, logger, checkUrl, briefingWriter }).listen(
-  config.port,
-  () => {
-    logger.info({ port: config.port }, 'DevDesk API listening');
-  },
-);
+const app = createApp({ config, prisma, github, logger, checkUrl, briefingWriter });
+const onListening = () => {
+  logger.info(
+    { host: config.host ?? 'all interfaces', port: config.port },
+    'DevDesk API listening',
+  );
+};
+// Behind Caddy on the same VM, API_HOST=127.0.0.1 keeps the API off the public network.
+const server = config.host
+  ? app.listen(config.port, config.host, onListening)
+  : app.listen(config.port, onListening);
 
 async function shutdown(signal: string) {
   logger.info({ signal }, 'Shutting down');

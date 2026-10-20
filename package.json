@@ -20,6 +20,7 @@
     "db:up": "docker compose up -d --wait",
     "db:migrate": "npm run migrate:dev -w @devdesk/database",
     "db:deploy": "npm run migrate:deploy -w @devdesk/database",
+    "db:status": "npm run migrate:status -w @devdesk/database",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",

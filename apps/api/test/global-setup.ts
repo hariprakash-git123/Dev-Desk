@@ -8,7 +8,9 @@ export default function setup() {
   try {
     execSync('npx prisma migrate deploy', {
       cwd: fileURLToPath(new URL('../../../packages/database', import.meta.url)),
-      env: { ...process.env, DATABASE_URL: url },
+      // prisma.config.ts prefers MIGRATE_DATABASE_URL, so override both: a value
+      // left in the shell or in .env must never receive the test migrations.
+      env: { ...process.env, DATABASE_URL: url, MIGRATE_DATABASE_URL: url },
       stdio: 'pipe',
     });
   } catch (error) {

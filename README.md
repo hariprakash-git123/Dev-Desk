@@ -9,7 +9,7 @@ checks in one dashboard, with an optional AI briefing.
 
 | Works now                                                    | Not built yet                            |
 | ------------------------------------------------------------ | ---------------------------------------- |
-| Sign-in with GitHub, sessions, sign-out, account deletion    | Deployment (Phase 7)                     |
+| Sign-in with GitHub, sessions, sign-out, account deletion    | A live deployment (Phase 7)              |
 | Choosing repositories; live issues and pull requests         | Review and check status on pull requests |
 | Projects and tasks, saved to the database, with linked repos | Overdue-task and browser notifications   |
 | Activity feed: GitHub events, projects, tasks and incidents  | End-to-end browser tests (Phase 7)       |
@@ -26,6 +26,9 @@ Things to know:
   including exactly what would be sent to Anthropic.
 - **Monitoring needs the worker running.** `npm run dev` starts it. See
   [docs/monitoring.md](docs/monitoring.md).
+- **Deployment files are prepared but not yet used.** [docs/deploy-oracle.md](docs/deploy-oracle.md)
+  sets DevDesk up on one Oracle Cloud Always Free VM, with encrypted backups. It has not been run
+  on a real VM, and commercial use of Always Free is not confirmed.
 - **Sign-in needs a GitHub App that you create.** Follow
   [docs/github-app-setup.md](docs/github-app-setup.md).
 
@@ -68,6 +71,7 @@ Open http://localhost:5173. The API runs on port 4000, and the page reaches it t
 | `npm run dev:api`      | Start only the API                                        |
 | `npm run db:up`        | Start the local PostgreSQL container                      |
 | `npm run db:deploy`    | Apply existing migrations to the database                 |
+| `npm run db:status`    | Show whether every migration is applied                   |
 | `npm run db:migrate`   | Create a new migration after editing the schema           |
 | `npm run ai:smoke`     | One real, billed AI request; needs `AI_SMOKE=1` and a key |
 | `npm run test`         | Run all tests (the API tests need the database running)   |
@@ -89,7 +93,8 @@ apps/worker/         Runs scheduled website checks
 packages/database/   Prisma schema, migrations and database client
 packages/monitoring/ Safe URL checks, incident rules and the check scheduler
 packages/shared/     Types and Zod validation shared by the frontend and the API
-docs/                Architecture plan and GitHub App setup
+deploy/              Caddy, systemd, settings templates, backup and restore scripts
+docs/                Architecture plan, GitHub App setup and deployment guide
 .github/workflows/   Continuous integration
 ```
 

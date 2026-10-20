@@ -234,6 +234,16 @@ describe('configuration', () => {
     expect(loadConfig(valid).port).toBe(4000);
   });
 
+  it('listens on every interface unless API_HOST names an IP address', () => {
+    expect(loadConfig(valid).host).toBeNull();
+    expect(loadConfig({ ...valid, API_HOST: '' }).host).toBeNull();
+    expect(loadConfig({ ...valid, API_HOST: '127.0.0.1' }).host).toBe('127.0.0.1');
+    expect(loadConfig({ ...valid, API_HOST: '::1' }).host).toBe('::1');
+    for (const bad of ['localhost', 'example.com', '127.0.0.1:4000', '999.0.0.1', ' 127.0.0.1']) {
+      expect(() => loadConfig({ ...valid, API_HOST: bad })).toThrow(/API_HOST must be an IP/);
+    }
+  });
+
   it('rejects a short encryption key without echoing it', () => {
     const attempt = () => loadConfig({ ...valid, TOKEN_ENCRYPTION_KEY: 'c2hvcnQ=' });
     expect(attempt).toThrow(/32 bytes/);

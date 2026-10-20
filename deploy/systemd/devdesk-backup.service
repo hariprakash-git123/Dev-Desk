@@ -1,0 +1,34 @@
+# Nightly encrypted database backup, started by devdesk-backup.timer.
+# Copy to /etc/systemd/system/ (docs/deploy-oracle.md).
+[Unit]
+Description=DevDesk encrypted database backup
+After=network-online.target postgresql.service postgresql@17-main.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=devdesk_backup
+Group=devdesk_backup
+# Connection settings (no password: peer login over the local socket), the
+# backup public key, the upload destination and the rclone config path.
+EnvironmentFile=/etc/devdesk/backup.env
+# Creates /var/lib/devdesk-backup, owned by devdesk_backup, mode 700. It holds
+# the last few local copies and rclone's working files.
+StateDirectory=devdesk-backup
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/devdesk-backup
+ExecStart=/usr/local/sbin/devdesk-backup
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+UMask=0077

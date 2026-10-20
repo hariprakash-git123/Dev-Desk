@@ -32,6 +32,7 @@ export const SESSION_COOKIE = 'devdesk_session';
 export const testConfig: Config = {
   env: 'test',
   port: 0,
+  host: '127.0.0.1',
   databaseUrl: testDatabaseUrl(),
   webOrigin: WEB_ORIGIN,
   tokenEncryptionKey: Buffer.alloc(32, 7),

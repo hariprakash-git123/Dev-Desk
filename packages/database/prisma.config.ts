@@ -8,5 +8,9 @@ config({ path: '../../.env', quiet: true });
 export default defineConfig({
   schema: 'prisma/schema.prisma',
   migrations: { path: 'prisma/migrations' },
-  datasource: { url: process.env.DATABASE_URL ?? '' },
+  // Migrations may use a separate role that owns the tables (production only;
+  // see docs/deploy-oracle.md). A blank value counts as unset. Anything that
+  // points the CLI at a specific database, such as the test setup, must set
+  // both variables.
+  datasource: { url: process.env.MIGRATE_DATABASE_URL || process.env.DATABASE_URL || '' },
 });

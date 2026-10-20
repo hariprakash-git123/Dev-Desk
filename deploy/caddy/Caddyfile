@@ -1,0 +1,40 @@
+# DevDesk behind Caddy on the Oracle VM. Copy to /etc/caddy/Caddyfile.
+#
+# Replace devdesk.example.com with your real hostname before copying. Caddy's
+# system service sets no environment variables, so a {$PLACEHOLDER} here would
+# be empty. Caddy fetches and renews the HTTPS certificate itself; ports 80 and
+# 443 must be open in both the Oracle security list and the VM firewall.
+
+devdesk.example.com {
+	encode zstd gzip
+
+	header {
+		# "?" sets a header only when the response has none, so the API keeps
+		# the stricter headers that helmet already sends.
+		# One year, this hostname only. No includeSubDomains or preload.
+		?Strict-Transport-Security "max-age=31536000"
+		?X-Content-Type-Options "nosniff"
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		?Content-Security-Policy "frame-ancestors 'none'"
+		-Server
+	}
+
+	# The API listens on 127.0.0.1 only (API_HOST). Caddy replaces any
+	# X-Forwarded-For sent by the browser, which is why the API trusts exactly
+	# one proxy hop.
+	handle /api/* {
+		reverse_proxy 127.0.0.1:4000
+	}
+
+	# The built frontend, copied out of the checkout so Caddy never reads the
+	# source tree. Unknown paths fall back to index.html for client-side routes.
+	handle {
+		root * /srv/devdesk/web
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@page not path /assets/*
+		header @page Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

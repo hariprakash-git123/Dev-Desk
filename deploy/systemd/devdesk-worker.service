@@ -1,0 +1,39 @@
+# DevDesk monitoring worker. Copy to /etc/systemd/system/ (docs/deploy-oracle.md).
+[Unit]
+Description=DevDesk monitoring worker
+After=network-online.target postgresql.service postgresql@17-main.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=devdesk
+Group=devdesk
+# The checkout belongs to the admin user; this service only reads it.
+WorkingDirectory=/opt/devdesk/app/apps/worker
+# Root-owned, mode 600. Holds only NODE_ENV and DATABASE_URL.
+EnvironmentFile=/etc/devdesk/worker.env
+# Node directly, not npm: npm needs a writable home and cache, which this user does not have.
+ExecStart=/usr/bin/node /opt/devdesk/app/node_modules/tsx/dist/cli.mjs src/worker.ts
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+# Hardening. tsx keeps its cache in /tmp, which PrivateTmp makes private and writable.
+# Do not add MemoryDenyWriteExecute: the V8 JIT needs writable executable memory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+UMask=0077
+MemoryMax=384M
+
+[Install]
+WantedBy=multi-user.target

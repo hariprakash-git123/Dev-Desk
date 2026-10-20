@@ -138,6 +138,8 @@ This is suitable for a personal tool and a portfolio preview. It is **not** reli
 
 Local development uses Docker Compose for PostgreSQL, with a separate database for tests.
 
+**Update (Phase 7):** a single Oracle Cloud Always Free VM is now the proposed host for everything above, with the worker running as a service instead of a cron trigger. See [deploy-oracle.md](deploy-oracle.md). The table above is kept as the original plan.
+
 ## 8. Decisions needing approval
 
 1. Sign-in is GitHub-only through a GitHub App, with read-only permissions.

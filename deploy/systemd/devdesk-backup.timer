@@ -1,0 +1,12 @@
+# Runs devdesk-backup.service every night. Copy to /etc/systemd/system/.
+[Unit]
+Description=Nightly DevDesk database backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+RandomizedDelaySec=10min
+# Catch up after the VM was off at 03:15.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

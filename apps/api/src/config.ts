@@ -13,6 +13,17 @@ const optionalPort = z.preprocess(
   z.coerce.number().int().min(1).max(65535).optional(),
 );
 
+/**
+ * The address the API listens on. Only IP addresses are accepted: a host name
+ * could resolve to a public interface and expose the API past the proxy.
+ */
+const optionalIp = z.preprocess(
+  (value) => (value === '' ? undefined : value),
+  z
+    .union([z.ipv4(), z.ipv6()], { error: 'API_HOST must be an IP address, such as 127.0.0.1.' })
+    .optional(),
+);
+
 /** A number setting with a default; a blank line means "use the default". */
 const numberSetting = (fallback: number, min: number, max: number) =>
   z.preprocess(
@@ -30,6 +41,8 @@ const envSchema = z.object({
   API_PORT: optionalPort,
   /** Set by hosting providers such as Render. */
   PORT: optionalPort,
+  /** Production behind a proxy on the same machine: 127.0.0.1. Unset: every interface. */
+  API_HOST: optionalIp,
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required.'),
   /** The address users open in their browser. Used for redirects and the CSRF origin check. */
   WEB_ORIGIN: z.url().default('http://localhost:5173'),
@@ -104,6 +117,8 @@ export interface AiConfig {
 export interface Config {
   env: 'development' | 'test' | 'production';
   port: number;
+  /** IP address to listen on; null listens on every interface (the Node.js default). */
+  host: string | null;
   databaseUrl: string;
   webOrigin: string;
   tokenEncryptionKey: Buffer;
@@ -184,6 +199,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     env: values.NODE_ENV,
     port: values.API_PORT ?? values.PORT ?? 4000,
+    host: values.API_HOST ?? null,
     databaseUrl: values.DATABASE_URL,
     webOrigin: origin.origin,
     tokenEncryptionKey: values.TOKEN_ENCRYPTION_KEY,

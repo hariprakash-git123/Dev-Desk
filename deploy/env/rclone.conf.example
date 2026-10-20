@@ -1,0 +1,20 @@
+# Template for /etc/devdesk/rclone.conf (owner devdesk_backup, mode 600).
+# Oracle Object Storage through its Amazon S3 Compatibility API. Replace every
+# placeholder; the two keys come from a Customer Secret Key on a user that may
+# only add objects to the backup bucket (docs/deploy-oracle.md, section 11d).
+
+[oci]
+type = s3
+provider = Other
+# Path-style endpoint from Oracle's S3 Compatibility API documentation.
+endpoint = https://REPLACE_WITH_NAMESPACE.compat.objectstorage.REPLACE_WITH_REGION.oci.customer-oci.com
+region = REPLACE_WITH_REGION
+access_key_id = REPLACE_WITH_ACCESS_KEY
+secret_access_key = REPLACE_WITH_SECRET_KEY
+force_path_style = true
+# The bucket already exists; do not ask for permission to create buckets.
+no_check_bucket = true
+# Always upload in one request. Multipart uploads need OBJECT_OVERWRITE and
+# OBJECT_READ, which the upload-only policy deliberately does not grant.
+# Backups larger than 4 GiB would fail loudly instead.
+upload_cutoff = 4G

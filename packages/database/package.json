@@ -9,6 +9,7 @@
     "generate": "prisma generate",
     "migrate:dev": "prisma migrate dev",
     "migrate:deploy": "prisma migrate deploy",
+    "migrate:status": "prisma migrate status",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
