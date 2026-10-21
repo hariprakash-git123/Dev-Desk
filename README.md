@@ -12,11 +12,12 @@ checks in one dashboard, with an optional AI briefing.
 | Sign-in with GitHub, sessions, sign-out, account deletion    | A live deployment (Phase 7)              |
 | Choosing repositories; live issues and pull requests         | Review and check status on pull requests |
 | Projects and tasks, saved to the database, with linked repos | Overdue-task and browser notifications   |
-| Activity feed: GitHub events, projects, tasks and incidents  | End-to-end browser tests (Phase 7)       |
+| Activity feed: GitHub events, projects, tasks and incidents  |                                          |
 | Website monitoring: scheduled checks, history, incidents     |                                          |
 | Briefings built from your own facts, with source links       |                                          |
 | In-app incident notifications                                |                                          |
 | Tests proving two users cannot reach each other's data       |                                          |
+| End-to-end browser tests (Phase 7 Playwright suite)          |                                          |
 
 Things to know:
 
@@ -74,7 +75,8 @@ Open http://localhost:5173. The API runs on port 4000, and the page reaches it t
 | `npm run db:status`    | Show whether every migration is applied                   |
 | `npm run db:migrate`   | Create a new migration after editing the schema           |
 | `npm run ai:smoke`     | One real, billed AI request; needs `AI_SMOKE=1` and a key |
-| `npm run test`         | Run all tests (the API tests need the database running)   |
+| `npm run test`         | Run all unit and integration tests (API tests need DB)    |
+| `npm run test:e2e`     | Run full end-to-end browser tests in Playwright           |
 | `npm run typecheck`    | Check TypeScript types                                    |
 | `npm run lint`         | Run ESLint                                                |
 | `npm run format`       | Format every file with Prettier                           |
