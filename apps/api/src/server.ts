@@ -5,6 +5,7 @@ import { createBriefingWriter } from './ai/create';
 import { createApp } from './app';
 import { loadConfig, loadDotEnv } from './config';
 import { createGithubClient } from './github';
+import { findWebDir } from './web';
 
 loadDotEnv();
 const config = loadConfig();
@@ -42,7 +43,13 @@ if (config.ai.enabled) {
   logger.warn({ provider: config.ai.provider }, config.ai.disabledReason ?? 'Briefings disabled');
 }
 
-const app = createApp({ config, prisma, github, logger, checkUrl, briefingWriter });
+// In production the API also serves the built web app when it exists (Render).
+// Behind Caddy this changes nothing: Caddy sends only /api/* to the API.
+// In development Vite serves the page instead.
+const webDir = config.env === 'production' ? findWebDir() : null;
+if (webDir) logger.info({ webDir }, 'Serving the web app');
+
+const app = createApp({ config, prisma, github, logger, checkUrl, briefingWriter, webDir });
 const onListening = () => {
   logger.info(
     { host: config.host ?? 'all interfaces', port: config.port },

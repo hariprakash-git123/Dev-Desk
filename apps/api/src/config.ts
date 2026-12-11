@@ -183,7 +183,12 @@ function loadAiConfig(values: EnvValues, anthropicKeyPresent: boolean): AiConfig
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = envSchema.safeParse(env);
+  // Render sets RENDER_EXTERNAL_URL to the service's own https address. It is
+  // the web origin when the API serves the page itself and WEB_ORIGIN is unset.
+  const parsed = envSchema.safeParse({
+    ...env,
+    WEB_ORIGIN: env.WEB_ORIGIN?.trim() || env.RENDER_EXTERNAL_URL?.trim() || undefined,
+  });
   if (!parsed.success) {
     // Report which variables are wrong, never their values.
     const problems = parsed.error.issues.map(

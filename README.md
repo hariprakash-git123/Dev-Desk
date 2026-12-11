@@ -27,9 +27,11 @@ Things to know:
   including exactly what would be sent to Anthropic.
 - **Monitoring needs the worker running.** `npm run dev` starts it. See
   [docs/monitoring.md](docs/monitoring.md).
-- **Deployment files are prepared but not yet used.** [docs/deploy-oracle.md](docs/deploy-oracle.md)
-  sets DevDesk up on one Oracle Cloud Always Free VM, with encrypted backups. It has not been run
-  on a real VM, and commercial use of Always Free is not confirmed.
+- **Two ways to deploy.** [docs/deploy-render.md](docs/deploy-render.md) puts DevDesk on Render
+  from `render.yaml`: one web service and one Postgres database. Render's free database expires
+  after 30 days. [docs/deploy-oracle.md](docs/deploy-oracle.md) sets DevDesk up on one Oracle Cloud
+  Always Free VM, with encrypted backups. It has not been run on a real VM, and commercial use of
+  Always Free is not confirmed.
 - **Sign-in needs a GitHub App that you create.** Follow
   [docs/github-app-setup.md](docs/github-app-setup.md).
 

@@ -19,6 +19,7 @@ import { monitorRoutes } from './routes/monitors';
 import { projectRoutes } from './routes/projects';
 import { repositoryRoutes } from './routes/repositories';
 import { taskRoutes } from './routes/tasks';
+import { webAppRoutes } from './web';
 
 export function createApp(deps: Deps): Express {
   const { config } = deps;
@@ -63,6 +64,10 @@ export function createApp(deps: Deps): Express {
       res.status(503).json({ status: 'unavailable' });
     }
   });
+
+  // The web app's files, when this process serves them (Render). Before rate
+  // limiting, so loading the page's assets does not use up the API allowance.
+  if (deps.webDir) app.use(webAppRoutes(deps.webDir));
 
   app.use(
     rateLimit({

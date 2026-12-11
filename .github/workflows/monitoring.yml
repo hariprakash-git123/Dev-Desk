@@ -1,0 +1,43 @@
+name: Website checks
+
+# Render's free plan has no background worker and puts idle services to sleep,
+# so this schedule asks the API to run every website check that is due.
+# Needs the repository variable DEVDESK_URL and the secret MONITORING_RUN_SECRET
+# (docs/deploy-render.md). Until both are set, every run is skipped.
+#
+# GitHub runs schedules at best every 5 minutes, often later, and pauses them
+# after 60 days without a commit to the repository.
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: website-checks
+  cancel-in-progress: false
+
+jobs:
+  run-checks:
+    if: vars.DEVDESK_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run due website checks
+        env:
+          DEVDESK_URL: ${{ vars.DEVDESK_URL }}
+          MONITORING_RUN_SECRET: ${{ secrets.MONITORING_RUN_SECRET }}
+        run: |
+          if [ -z "$MONITORING_RUN_SECRET" ]; then
+            echo "::error::The MONITORING_RUN_SECRET repository secret is not set."
+            exit 1
+          fi
+          # A sleeping free service can take about a minute to wake, so allow time and retries.
+          curl --fail-with-body --silent --show-error \
+            --max-time 120 --retry 2 --retry-delay 15 --retry-all-errors \
+            -X POST \
+            -H "Authorization: Bearer $MONITORING_RUN_SECRET" \
+            "${DEVDESK_URL%/}/api/internal/monitoring/run"
+          echo

@@ -19,6 +19,8 @@ export interface Deps {
   resolveMonitorTarget?: (url: string) => Promise<unknown>;
   /** Writes briefing summaries. Null when briefings are off or cannot run. */
   briefingWriter: BriefingWriter | null;
+  /** The built web app to serve alongside the API (Render). Unset: the API serves only /api. */
+  webDir?: string | null;
 }
 
 export interface Auth {
